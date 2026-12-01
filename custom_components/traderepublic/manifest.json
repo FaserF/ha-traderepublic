@@ -4,6 +4,9 @@
   "after_dependencies": [
     "hassio"
   ],
+  "categories": [
+    "finance"
+  ],
   "codeowners": [
     "@FaserF"
   ],

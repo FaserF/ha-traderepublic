@@ -3,5 +3,15 @@
   "render_readme": true,
   "zip_release": true,
   "filename": "traderepublic.zip",
-  "country": ["DE", "AT", "CH", "FR", "ES", "IT", "NL", "BE"]
+  "country": [
+    "DE",
+    "AT",
+    "CH",
+    "FR",
+    "ES",
+    "IT",
+    "NL",
+    "BE"
+  ],
+  "homeassistant": "2026.12.0"
 }
