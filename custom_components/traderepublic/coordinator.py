@@ -418,7 +418,9 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                         self.hass,
                         DOMAIN,
                         f"reauth_required_{self.config_entry.entry_id}",
-                        config_entry_id=self.config_entry.entry_id if self.config_entry else None,
+                        config_entry_id=self.config_entry.entry_id
+                        if self.config_entry
+                        else None,
                         is_fixable=True,
                         is_persistent=True,
                         severity=ir.IssueSeverity.ERROR,
