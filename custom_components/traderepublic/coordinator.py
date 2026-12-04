@@ -12,6 +12,7 @@ Enforces:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import random
 from datetime import datetime, timedelta
@@ -44,6 +45,25 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _async_create_issue(
+    hass: HomeAssistant,
+    domain: str,
+    issue_id: str,
+    *,
+    config_entry_id: str | None = None,
+    **kwargs: Any,
+) -> None:
+    """Create a repair issue compatible with HA versions before and after 2026.12."""
+    from homeassistant.helpers import issue_registry as ir
+
+    if (
+        config_entry_id is not None
+        and "config_entry_id" in inspect.signature(ir.async_create_issue).parameters
+    ):
+        kwargs["config_entry_id"] = config_entry_id
+    ir.async_create_issue(hass, domain, issue_id, **kwargs)
 
 
 class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
@@ -414,7 +434,7 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                 try:
                     from homeassistant.helpers import issue_registry as ir
 
-                    ir.async_create_issue(
+                    _async_create_issue(
                         self.hass,
                         DOMAIN,
                         f"reauth_required_{self.config_entry.entry_id}",
