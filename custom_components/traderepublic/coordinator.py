@@ -83,6 +83,7 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
         self._last_success: datetime | None = None
         self._force_update: bool = False
         self._has_fetched_live: bool = False
+        self._reauth_watcher_task: asyncio.Task[None] | None = None
 
         # Persistent storage
         self.store: storage.Store[Any] = storage.Store(
@@ -216,6 +217,7 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                     is_addon_logged_in = addon_data.get("is_logged_in", True)
                     is_connecting = bool(addon_data.get("is_connecting"))
                     auth_expired = bool(addon_data.get("auth_expired"))
+                    is_stale = bool(addon_data.get("is_stale"))
                     if not is_addon_logged_in or auth_expired:
                         if is_connecting and not auth_expired:
                             _LOGGER.debug(
@@ -229,10 +231,35 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                             raise UpdateFailed(
                                 "Trade Republic Add-on is connecting to Trade Republic..."
                             )
+                        stale_payload = addon_data.get("data")
+                        if (
+                            is_addon_logged_in
+                            and is_stale
+                            and isinstance(stale_payload, dict)
+                            and (
+                                stale_payload.get("net_value", 0.0) > 0.0
+                                or stale_payload.get("available_cash", 0.0) > 0.0
+                            )
+                        ):
+                            _LOGGER.warning(
+                                "Trade Republic Add-on session expired — serving Add-on grace cache "
+                                "and keeping poll active until re-login."
+                            )
+                            _async_create_issue(
+                                self.hass,
+                                DOMAIN,
+                                f"reauth_required_{self.config_entry.entry_id}",
+                                config_entry_id=self.config_entry.entry_id,
+                                is_fixable=False,
+                                severity="warning",
+                                translation_key="reauth_required",
+                            )
+                            return stale_payload
                         _LOGGER.warning(
                             "Trade Republic Add-on reports session expired — "
-                            "raising ConfigEntryAuthFailed to prompt re-authentication."
+                            "raising ConfigEntryAuthFailed and starting auto-recovery watcher."
                         )
+                        self._schedule_addon_reauth_watcher(addon_host, addon_port)
                         raise ConfigEntryAuthFailed(
                             "Trade Republic session expired in Add-on. "
                             "Please re-authenticate in the Add-on UI or via Reauth."
@@ -490,3 +517,71 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
             data = await client.fetch_portfolio_data(interest_rate=override_rate)
             await client.close()
             return data
+
+    def _schedule_addon_reauth_watcher(self, addon_host: str, addon_port: int) -> None:
+        """Start a background watcher that auto-reloads once the Add-on re-authenticates."""
+        if self._reauth_watcher_task and not self._reauth_watcher_task.done():
+            return
+        try:
+            task = self.config_entry.async_create_background_task(
+                self.hass,
+                self._async_watch_addon_reauth(addon_host, addon_port),
+                f"{DOMAIN}_reauth_watcher_{self.config_entry.entry_id}",
+            )
+            self._reauth_watcher_task = task
+        except Exception as exc:  # noqa: BLE001
+            _LOGGER.debug("Could not start Add-on reauth watcher: %s", exc)
+
+    async def _async_watch_addon_reauth(self, addon_host: str, addon_port: int) -> None:
+        """Poll Add-on session endpoint until re-login succeeds, then reload entry."""
+        from homeassistant.config_entries import ConfigEntryState
+        from homeassistant.helpers import issue_registry as ir
+
+        # Poll every 30s for up to 24h (2880 iterations)
+        for _ in range(2880):
+            await asyncio.sleep(30)
+            if self.config_entry.state == ConfigEntryState.UNLOADED:
+                return
+            client = AddonClient(
+                session=async_get_clientsession(self.hass),
+                default_host=addon_host,
+                default_port=addon_port,
+            )
+            try:
+                cand, sess = await client.fetch_session(
+                    preferred_host=addon_host, port=addon_port
+                )
+                if (
+                    cand
+                    and sess
+                    and sess.get("is_logged_in")
+                    and not sess.get("is_connecting")
+                    and sess.get("session_token")
+                ):
+                    new_tok = str(sess["session_token"]).strip().strip('"').strip("'")
+                    _LOGGER.info(
+                        "Trade Republic Add-on re-authenticated (%s) — auto-reloading integration",
+                        cand,
+                    )
+                    try:
+                        ir.async_delete_issue(
+                            self.hass,
+                            DOMAIN,
+                            f"reauth_required_{self.config_entry.entry_id}",
+                        )
+                    except Exception as issue_err:  # noqa: BLE001
+                        _LOGGER.debug("Could not delete reauth issue: %s", issue_err)
+                    self.hass.config_entries.async_update_entry(
+                        self.config_entry,
+                        data={**self.config_entry.data, CONF_SESSION_TOKEN: new_tok},
+                    )
+                    await self.hass.config_entries.async_reload(
+                        self.config_entry.entry_id
+                    )
+                    return
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.debug("Add-on reauth watcher poll error: %s", exc)
+            finally:
+                await client.close()

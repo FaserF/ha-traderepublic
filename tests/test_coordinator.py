@@ -173,3 +173,34 @@ async def test_coordinator_connecting_state_and_interest_override(
         assert result["accrued_interest_daily"] == pytest.approx(
             2000.0 * (0.035 / 365.0)
         )
+
+
+@pytest.mark.asyncio
+async def test_coordinator_stale_grace_cache_avoids_auth_failure(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """When Add-on serves grace cache on auth_expired, coordinator keeps polling instead of halting."""
+    mock_config_entry.add_to_hass(hass)
+    coordinator = TradeRepublicDataUpdateCoordinator(hass, mock_config_entry)
+    mock_config_entry.mock_state(
+        hass, config_entries.ConfigEntryState.SETUP_IN_PROGRESS
+    )
+
+    stale_payload = {
+        "is_logged_in": True,
+        "is_connecting": False,
+        "auth_expired": True,
+        "is_stale": True,
+        "data": {
+            "net_value": 9999.0,
+            "available_cash": 500.0,
+        },
+    }
+    with patch(
+        "custom_components.traderepublic.api.AddonClient.fetch_data",
+        new_callable=AsyncMock,
+        return_value=("edfe50eb-traderepublic", stale_payload),
+    ):
+        data = await coordinator._async_update_data()
+        assert data["net_value"] == 9999.0
+        assert data["available_cash"] == 500.0
