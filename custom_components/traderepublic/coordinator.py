@@ -540,7 +540,7 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
         # Poll every 30s for up to 24h (2880 iterations)
         for _ in range(2880):
             await asyncio.sleep(30)
-            if self.config_entry.state == ConfigEntryState.UNLOADED:
+            if self.config_entry.state == ConfigEntryState.NOT_LOADED:
                 return
             client = AddonClient(
                 session=async_get_clientsession(self.hass),
