@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Trade Republic",
-        "description": "Choose your authentication method.\n\n{addon_detection_info}",
+        "description": "Choose your authentication method.\n\n{addon_detection_info}\n\n*Looking for multi-bank support (ING, DKB, Revolut, N26) or a unified Wealth Hub? See [FaserF/ha-fints](https://github.com/FaserF/ha-fints) ([Comparison](https://github.com/FaserF/ha-traderepublic#%EF%B8%8F-ha-traderepublic-vs-ha-fints)).*",
         "data": {
           "auth_mode": "Connection Method"
         }

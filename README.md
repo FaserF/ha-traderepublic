@@ -19,10 +19,27 @@ A **Home Assistant custom integration** for **Trade Republic**. It securely fetc
 ## 🧭 Quick Links
 
 - [✨ Features](#-features)
+- [⚖️ ha-traderepublic vs. ha-fints](#️-ha-traderepublic-vs-ha-fints)
 - [📦 Installation](#-installation)
 - [⚙️ Configuration](#️-configuration)
 - [📡 Entities](#-entities)
 - [🛡️ Anti-Ban / Rate-Limit Protection](#️-anti-ban--rate-limit-protection)
+
+---
+
+## ⚖️ `ha-traderepublic` vs. `ha-fints`
+
+Looking for multi-bank support (ING, DKB, Sparkasse, Revolut, N26) or a unified Wealth & Cashflow Hub? Check out **[FaserF/ha-fints](https://github.com/FaserF/ha-fints)**! Both integrations complement each other — `ha-fints` automatically discovers `ha-traderepublic` in Home Assistant and merges your Trade Republic depot into the central Wealth & Portfolio Hub.
+
+| Feature | `ha-traderepublic` (This Integration) | `ha-fints` (via Enable Banking PSD2) |
+|---|---|---|
+| **Auth Method** | Native Trade Republic App / WebSocket + Add-on (24/7 keep-alive) | Official PSD2 OAuth2 (90-day consent renewal) |
+| **Cash Balance & ECB Interest** | Yes | Yes (Cash/Tagesgeld only) |
+| **Full Depot & Positions (ETFs, Stocks, Crypto)** | **Yes** (ISIN, pieces, buy-in, PnL) | No (PSD2 only covers cash accounts) |
+| **Savings Plans (`Sparpläne`)** | **Yes** | No |
+| **Exemption Order (`Freistellungsauftrag`)** | **Yes** | No |
+| **Other Banks (ING, DKB, Revolut, N26, 2,500+)** | No (Trade Republic only) | **Yes** (FinTS 3.0 + PSD2 Open Banking) |
+| **Cashflow, Budgets & Wealth Hub** | Basic | **Yes** (auto-discovers `ha-traderepublic`) |
 
 ---
 
