@@ -152,6 +152,10 @@
     "addon_migration_reauth": {
       "title": "Trade Republic native Migration erfordert Anmeldung",
       "description": "Das alte Add-on konnte nicht automatisch migriert werden. Oeffne das Trade Republic Seitenleisten-Panel, um dich nativ per 2FA oder Cookie anzumelden."
+    },
+    "deprecated_integration": {
+      "title": "Trade Republic-Integration ist veraltet (Deprecated)",
+      "description": "Diese Integration wird nicht mehr weiterentwickelt und wurde in Finance & Banking Hub (FaserF/ha-finance-hub) integriert. Deine Daten werden automatisch migriert — bitte entferne diese alte Integration, sobald Finance & Banking Hub aktiv ist."
     }
   },
   "selector": {

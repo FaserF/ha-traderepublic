@@ -152,6 +152,10 @@
     "addon_migration_reauth": {
       "title": "Trade Republic native migration requires sign-in",
       "description": "Automatic migration from the legacy add-on could not verify a session. Open the Trade Republic sidebar panel to sign in natively via 2FA or cookie."
+    },
+    "deprecated_integration": {
+      "title": "Trade Republic integration is deprecated",
+      "description": "This integration is no longer maintained and has been consolidated into Finance & Banking Hub (FaserF/ha-finance-hub). Your data is migrated automatically — please remove this legacy integration once Finance & Banking Hub is active."
     }
   },
   "selector": {
