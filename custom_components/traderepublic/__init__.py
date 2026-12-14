@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -14,24 +15,15 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AddonClient
 from .const import (
-    AUTH_MODE_NATIVE,
     CONF_ADDON_HOST,
     CONF_ADDON_PORT,
-    CONF_AUTH_MODE,
-    CONF_PHONE_NUMBER,
-    CONF_PIN,
-    CONF_REFRESH_TOKEN,
-    CONF_SESSION_TOKEN,
     DEFAULT_ADDON_HOST,
     DEFAULT_ADDON_PORT,
     DOMAIN,
 )
 from .coordinator import TradeRepublicDataUpdateCoordinator
-from .frontend import async_setup_frontend
-from .llm_api import async_setup_llm_api
-from .migration import async_migrate_from_addon
-from .ws_api import async_setup_ws_api
-from .ws_keeper import TradeRepublicWSKeeper
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
@@ -45,17 +37,23 @@ SERVICE_GET_TRANSACTIONS_SCHEMA = vol.Schema(
 )
 
 
-async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Set up global Trade Republic WebSocket API."""
-    async_setup_ws_api(hass)
-    return True
-
-
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Trade Republic from a config entry."""
-    async_setup_ws_api(hass)
-    ir.async_delete_issue(hass, DOMAIN, f"reauth_required_{entry.entry_id}")
-    await async_migrate_from_addon(hass, entry)
+    _LOGGER.error(
+        "CRITICAL: Integration '%s' is DEPRECATED and no longer maintained. "
+        "Please migrate to https://github.com/FaserF/ha-finance-hub and remove this integration.",
+        DOMAIN,
+    )
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"deprecated_integration_{entry.entry_id}",
+        is_fixable=False,
+        is_persistent=True,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="deprecated_integration",
+        learn_more_url="https://github.com/FaserF/ha-finance-hub",
+    )
     coordinator = TradeRepublicDataUpdateCoordinator(hass, entry)
 
     # Load cache (anti-ban restart resistance)
@@ -142,36 +140,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             supports_response=SupportsResponse.ONLY,
         )
 
-    entry.async_on_unload(await async_setup_frontend(hass))
-    if (unload_llm := await async_setup_llm_api(hass)) is not None:
-        entry.async_on_unload(unload_llm)
-
-    if entry.data.get(CONF_AUTH_MODE) == AUTH_MODE_NATIVE and entry.data.get(
-        CONF_SESSION_TOKEN
-    ):
-        keeper = TradeRepublicWSKeeper(
-            hass,
-            str(entry.data.get(CONF_PHONE_NUMBER, "")),
-            str(entry.data.get(CONF_PIN, "")),
-            str(entry.data.get(CONF_SESSION_TOKEN, "")),
-            entry=entry,
-            refresh_token=str(entry.data.get(CONF_REFRESH_TOKEN, "")),
-        )
-        hass.data[DOMAIN][f"{entry.entry_id}_keeper"] = keeper
-        keeper.start()
-        entry.async_on_unload(keeper.async_stop)
-
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     return True
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when options are updated (skip background token rotations)."""
-    ignore_set = hass.data.get(DOMAIN, {}).get("_ignore_next_reload")
-    if isinstance(ignore_set, set) and entry.entry_id in ignore_set:
-        ignore_set.discard(entry.entry_id)
-        return
+    """Reload the entry when options are updated."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 
@@ -181,7 +156,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     ) and DOMAIN in hass.data:
         hass.data[DOMAIN].pop(entry.entry_id, None)
-        hass.data[DOMAIN].pop(f"{entry.entry_id}_keeper", None)
 
         # Unregister service if no coordinators remain
         remaining = [
