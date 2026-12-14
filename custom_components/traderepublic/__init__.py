@@ -19,6 +19,7 @@ from .const import (
     CONF_AUTH_MODE,
     CONF_PHONE_NUMBER,
     CONF_PIN,
+    CONF_REFRESH_TOKEN,
     CONF_SESSION_TOKEN,
     DEFAULT_ADDON_HOST,
     DEFAULT_ADDON_PORT,
@@ -150,7 +151,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             hass,
             str(entry.data.get(CONF_PHONE_NUMBER, "")),
             str(entry.data.get(CONF_PIN, "")),
-            str(entry.data[CONF_SESSION_TOKEN]),
+            str(entry.data.get(CONF_SESSION_TOKEN, "")),
+            entry=entry,
+            refresh_token=str(entry.data.get(CONF_REFRESH_TOKEN, "")),
         )
         hass.data[DOMAIN][f"{entry.entry_id}_keeper"] = keeper
         keeper.start()

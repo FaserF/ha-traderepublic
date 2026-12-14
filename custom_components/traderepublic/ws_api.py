@@ -15,6 +15,7 @@ from .const import (
     CONF_AUTH_MODE,
     CONF_PHONE_NUMBER,
     CONF_PIN,
+    CONF_REFRESH_TOKEN,
     CONF_SESSION_TOKEN,
     DOMAIN,
 )
@@ -114,12 +115,14 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
             return
         session = async_get_clientsession(hass)
-        token = await async_web_login_verify(session, msg["process_id"], msg["code"])
+        tokens = await async_web_login_verify(session, msg["process_id"], msg["code"])
         new_data = {
             **coord.config_entry.data,
             CONF_AUTH_MODE: AUTH_MODE_NATIVE,
-            CONF_SESSION_TOKEN: token,
+            CONF_SESSION_TOKEN: tokens["session_token"],
         }
+        if tokens.get("refresh_token"):
+            new_data[CONF_REFRESH_TOKEN] = tokens["refresh_token"]
         if msg.get("phone_number"):
             new_data[CONF_PHONE_NUMBER] = msg["phone_number"]
         if msg.get("pin"):
@@ -131,6 +134,7 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
     set_cookie_schema: dict[Any, Any] = {
         "type": "traderepublic/set_cookie",
         vol.Required("session_token"): str,
+        vol.Optional("refresh_token"): str,
     }
 
     @websocket_api.websocket_command(set_cookie_schema)
@@ -146,14 +150,15 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
             return
         tok = msg["session_token"].strip().strip('"').strip("'")
-        hass.config_entries.async_update_entry(
-            coord.config_entry,
-            data={
-                **coord.config_entry.data,
-                CONF_AUTH_MODE: AUTH_MODE_NATIVE,
-                CONF_SESSION_TOKEN: tok,
-            },
-        )
+        rtok = str(msg.get("refresh_token") or "").strip().strip('"').strip("'")
+        new_data = {
+            **coord.config_entry.data,
+            CONF_AUTH_MODE: AUTH_MODE_NATIVE,
+            CONF_SESSION_TOKEN: tok,
+        }
+        if rtok:
+            new_data[CONF_REFRESH_TOKEN] = rtok
+        hass.config_entries.async_update_entry(coord.config_entry, data=new_data)
         await coord.async_request_refresh()
         connection.send_result(msg["id"], {"ok": True})
 

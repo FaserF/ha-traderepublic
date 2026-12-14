@@ -9,6 +9,7 @@ LOGGER = logging.getLogger(__package__)
 CONF_PHONE_NUMBER = "phone_number"
 CONF_PIN = "pin"
 CONF_SESSION_TOKEN = "session_token"
+CONF_REFRESH_TOKEN = "refresh_token"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_INTEREST_RATE = "interest_rate"
 CONF_AUTH_MODE = "auth_mode"

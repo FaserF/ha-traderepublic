@@ -148,3 +148,59 @@ async def test_llm_api_and_ws_keeper(hass) -> None:
     await keeper.async_stop()
     ws_api.async_setup_ws_api(hass)
     assert f"{DOMAIN}_ws_registered" in hass.data
+
+
+async def test_refresh_session_and_jwt_expiry(hass) -> None:
+    """Verify JWT expiry check and tr_refresh rotation persistence."""
+    import base64
+    import json as _json
+    import time
+
+    from custom_components.traderepublic.api import (
+        async_refresh_session,
+        is_jwt_expired,
+    )
+
+    expired_payload = (
+        base64.urlsafe_b64encode(_json.dumps({"exp": int(time.time()) - 60}).encode())
+        .decode()
+        .rstrip("=")
+    )
+    fresh_payload = (
+        base64.urlsafe_b64encode(_json.dumps({"exp": int(time.time()) + 300}).encode())
+        .decode()
+        .rstrip("=")
+    )
+
+    assert is_jwt_expired(f"h.{expired_payload}.s") is True
+    assert is_jwt_expired(f"h.{fresh_payload}.s") is False
+
+    entry = MagicMock()
+    entry.data = {
+        CONF_SESSION_TOKEN: f"h.{expired_payload}.s",
+        "refresh_token": "ref_1",
+    }
+    keeper = ws_keeper.TradeRepublicWSKeeper(
+        hass,
+        "+4912345",
+        "0000",
+        f"h.{expired_payload}.s",
+        entry=entry,
+        refresh_token="ref_1",
+    )
+    with (
+        patch.object(
+            ws_keeper,
+            "async_refresh_session",
+            AsyncMock(
+                return_value={"session_token": "new_sess", "refresh_token": "ref_2"}
+            ),
+        ),
+        patch.object(hass.config_entries, "async_update_entry", MagicMock()) as upd,
+    ):
+        ok = await keeper.async_rotate_now()
+    assert ok is True
+    assert upd.call_args.kwargs["data"][CONF_SESSION_TOKEN] == "new_sess"
+    assert upd.call_args.kwargs["data"]["refresh_token"] == "ref_2"
+    demo = await async_refresh_session(None, "tok", "demo_refresh_xyz")
+    assert demo["session_token"] == "demo_token_xyz"

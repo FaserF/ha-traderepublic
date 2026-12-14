@@ -1,0 +1,5 @@
+Using Python 3.13.5 environment at: /root/spook-v6-work/.venv
+Resolved 1 package in 504ms
+Prepared 1 package in 104ms
+Installed 1 package in 11ms
+ + websockets==17.4

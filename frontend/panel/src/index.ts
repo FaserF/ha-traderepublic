@@ -14,6 +14,7 @@ export class TradeRepublicPanel extends LitElement {
   @state() private _processId = "";
   @state() private _code = "";
   @state() private _cookie = "";
+  @state() private _refreshCookie = "";
   @state() private _msg = "";
   @state() private _error = "";
   @state() private _busy = false;
@@ -101,7 +102,8 @@ export class TradeRepublicPanel extends LitElement {
     this._busy = true;
     this._error = "";
     try {
-      await this.hass.callWS({ type: "traderepublic/set_cookie", session_token: this._cookie.trim() });
+      await this.hass.callWS({ type: "traderepublic/set_cookie", session_token: this._cookie.trim(), ...(this._refreshCookie.trim() ? { refresh_token: this._refreshCookie.trim() } : {}) });
+      this._refreshCookie = "";
       this._cookie = "";
       this._msg = "Session cookie saved & refreshed.";
       await this._load();
@@ -141,6 +143,7 @@ export class TradeRepublicPanel extends LitElement {
           <strong>Manual tr_session Cookie Fallback (If WAF-Challenged)</strong>
           <div class="row">
             <input type="password" placeholder="Paste tr_session JWT..." .value=${this._cookie} @input=${(e: Event) => (this._cookie = (e.target as HTMLInputElement).value)} />
+            <input type="password" placeholder="Optional tr_refresh cookie (survives restarts)" .value=${this._refreshCookie} @input=${(e: Event) => (this._refreshCookie = (e.target as HTMLInputElement).value)} />
             <button class="ghost" @click=${this._saveCookie} ?disabled=${this._busy}>Save Cookie</button>
           </div>
         </div>

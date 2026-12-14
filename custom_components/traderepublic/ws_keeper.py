@@ -1,4 +1,4 @@
-"""Native async WebSocket keep-alive for Trade Republic sessions."""
+"""Native async token rotation & WebSocket keep-alive for Trade Republic."""
 
 from __future__ import annotations
 
@@ -8,16 +8,25 @@ import logging
 import random
 from typing import TYPE_CHECKING
 
-from .api import TradeRepublicAPIClient
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .api import (
+    InvalidAuthError,
+    TradeRepublicAPIClient,
+    async_refresh_session,
+    is_jwt_expired,
+)
+from .const import CONF_REFRESH_TOKEN, CONF_SESSION_TOKEN
 
 if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
 
 class TradeRepublicWSKeeper:
-    """Maintains periodic WebSocket heartbeat to keep native tr_session fresh."""
+    """Rotates tr_session via tr_refresh every ~180s and keeps WS session alive."""
 
     def __init__(
         self,
@@ -26,18 +35,22 @@ class TradeRepublicWSKeeper:
         pin: str,
         session_token: str,
         *,
-        interval_seconds: int = 240,
+        entry: ConfigEntry | None = None,
+        refresh_token: str = "",
+        interval_seconds: int = 180,
     ) -> None:
         self._hass = hass
+        self._entry = entry
         self._phone = phone_number
         self._pin = pin
         self._token = session_token
-        self._interval = max(120, interval_seconds)
+        self._refresh_token = refresh_token
+        self._interval = max(120, min(interval_seconds, 220))
         self._task: asyncio.Task[None] | None = None
         self.last_ok: bool = False
 
     def start(self) -> None:
-        """Start background keep-alive loop if not already running."""
+        """Start background keep-alive/rotation loop if not already running."""
         if self._task is None or self._task.done():
             self._task = self._hass.async_create_background_task(
                 self._run(), name="traderepublic_ws_keeper"
@@ -51,10 +64,35 @@ class TradeRepublicWSKeeper:
                 await self._task
         self._task = None
 
+    async def async_rotate_now(self) -> bool:
+        """Rotate tr_session via tr_refresh and persist into ConfigEntry."""
+        if not self._refresh_token:
+            return False
+        session = async_get_clientsession(self._hass)
+        tokens = await async_refresh_session(session, self._token, self._refresh_token)
+        self._token = tokens["session_token"]
+        if tokens.get("refresh_token"):
+            self._refresh_token = tokens["refresh_token"]
+        if self._entry is not None:
+            new_data = {
+                **self._entry.data,
+                CONF_SESSION_TOKEN: self._token,
+                CONF_REFRESH_TOKEN: self._refresh_token,
+            }
+            self._hass.config_entries.async_update_entry(self._entry, data=new_data)
+        return True
+
     async def _run(self) -> None:
+        # Immediately rotate on startup if tr_session expired while HA was down
+        if self._refresh_token and is_jwt_expired(self._token, leeway_seconds=90):
+            with contextlib.suppress(Exception):
+                await self.async_rotate_now()
+
         backoff = self._interval
         while True:
             try:
+                if self._refresh_token:
+                    await self.async_rotate_now()
                 client = TradeRepublicAPIClient(
                     self._phone, self._pin, session_token=self._token
                 )
@@ -66,8 +104,12 @@ class TradeRepublicWSKeeper:
                     await client.close()
             except asyncio.CancelledError:
                 raise
+            except InvalidAuthError as err:
+                self.last_ok = False
+                _LOGGER.warning("Trade Republic session refresh rejected: %s", err)
+                backoff = min(backoff * 2, 1800)
             except Exception as err:  # noqa: BLE001
                 self.last_ok = False
                 _LOGGER.debug("WS keep-alive heartbeat failed: %s", err)
                 backoff = min(backoff * 2, 1800)
-            await asyncio.sleep(backoff + random.randint(5, 25))
+            await asyncio.sleep(backoff + random.randint(5, 20))
