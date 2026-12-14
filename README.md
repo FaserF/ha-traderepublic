@@ -1,3 +1,12 @@
+# ⚠️ DEPRECATED — Merged into `FaserF/ha-fints`
+
+> [!CAUTION]
+> **This standalone integration is deprecated and has been merged into [`FaserF/ha-fints` (Finance & Banking Hub)](https://github.com/FaserF/ha-fints).**
+> Consolidating Trade Republic into `ha-fints` simplifies maintenance and unifies FinTS 3.0, Open Banking (PSD2), and Native Trade Republic API inside one integration and **Finance Copilot** UI.
+> Existing `traderepublic` entries are **automatically migrated** into `ha-fints` (and disabled to avoid duplicate polling) once `ha-fints` is installed.
+
+---
+
 # Trade Republic (for Home Assistant)
 
 <!-- ha-marketplace:exclude-start -->
