@@ -17,7 +17,6 @@
           "session_token": "Session Token (Optional, copied from browser)"
         }
       },
-
       "addon": {
         "title": "Trade Republic Home Assistant Add-on",
         "description": "Connect via the Trade Republic Home Assistant Add-on to keep sessions alive automatically. Please ensure the Trade Republic Add-on is installed, running and accessible (default container host: edfe50eb_traderepublic / 127.0.0.1, port 8095).",
@@ -30,7 +29,6 @@
         "title": "Trade Republic Add-on Found",
         "description": "An active Trade Republic Home Assistant Add-on was found ({host}). Would you like to connect to it to automatically manage your session?"
       },
-
       "addon_scan": {
         "title": "Trade Republic Login",
         "description": "Enter your phone number & PIN below (Recommended — sends a 1-tap push notification to your Trade Republic app).\n\nAlternatively, leave PIN empty and click Submit to use QR code login.",
@@ -58,7 +56,6 @@
           "code": "4-digit Push Code (Optional)"
         }
       },
-
       "mfa": {
         "title": "Two-Factor Authentication",
         "description": "Please enter the verification code sent to your smartphone.",
@@ -93,7 +90,6 @@
         "title": "Trade Republic Add-on Web UI",
         "description": "Open the Trade Republic Add-on Web UI using the link below, log in there, then return here and click Submit.\n\n👉 [Open Trade Republic Add-on Web UI]({ingress_url})"
       }
-
     },
     "error": {
       "cannot_connect": "Failed to connect to Trade Republic servers.",
@@ -110,7 +106,6 @@
       "qr_not_confirmed": "The QR code has not yet been approved in your Trade Republic smartphone app or has expired. Please re-scan the QR code and click Submit.",
       "unknown": "An unexpected error occurred"
     },
-
     "abort": {
       "already_configured": "This account is already configured.",
       "reauth_successful": "Reauthentication was successful"
@@ -133,9 +128,16 @@
     "reauth_required": {
       "title": "Trade Republic Re-authentication Required",
       "description": "Your Trade Republic session has expired. Please re-authenticate your integration."
+    },
+    "addon_migrated_to_native": {
+      "title": "Trade Republic migrated to native mode",
+      "description": "Your session token was automatically migrated from the legacy add-on, verified over native WebSocket, and the old add-on was stopped. You may now uninstall the legacy add-on."
+    },
+    "addon_migration_reauth": {
+      "title": "Trade Republic native migration requires sign-in",
+      "description": "Automatic migration from the legacy add-on could not verify a session. Open the Trade Republic sidebar panel to sign in natively via 2FA or cookie."
     }
   },
-
   "selector": {
     "auth_mode": {
       "options": {

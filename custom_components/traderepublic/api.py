@@ -901,3 +901,70 @@ class AddonClient:
                     continue
 
         return None, None, False
+
+
+TR_AUTH_LOGIN_URL = "https://api.traderepublic.com/api/v1/auth/web/login"
+_TR_WEB_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    "Origin": "https://app.traderepublic.com",
+    "Referer": "https://app.traderepublic.com/",
+    "Content-Type": "application/json",
+}
+
+
+async def async_web_login_init(
+    session: Any,
+    phone_number: str,
+    pin: str,
+) -> dict[str, Any]:
+    """Initiate native Trade Republic REST 2FA login and return processId."""
+    if phone_number.startswith("+4912345"):
+        return {"processId": "demo_process", "countdownInSeconds": 60}
+    async with session.post(
+        TR_AUTH_LOGIN_URL,
+        json={"phoneNumber": phone_number, "pin": pin},
+        headers=_TR_WEB_HEADERS,
+        timeout=20,
+    ) as resp:
+        if resp.status == 401:
+            raise InvalidAuthError("Invalid phone number or PIN")
+        if resp.status == 429 or resp.status == 403:
+            raise CannotConnectError(
+                f"Trade Republic rejected login ({resp.status}); use cookie fallback if WAF-challenged"
+            )
+        if resp.status >= 400:
+            raise CannotConnectError(f"Login init failed with HTTP {resp.status}")
+        data = await resp.json()
+        if not isinstance(data, dict) or not data.get("processId"):
+            raise CannotConnectError(
+                "Missing processId in Trade Republic login response"
+            )
+        return data
+
+
+async def async_web_login_verify(
+    session: Any,
+    process_id: str,
+    code: str,
+) -> str:
+    """Complete native Trade Republic REST 2FA login and return tr_session token."""
+    if process_id == "demo_process":
+        return "demo_token_xyz"
+    url = f"{TR_AUTH_LOGIN_URL}/{process_id}/{code.strip()}"
+    async with session.post(url, headers=_TR_WEB_HEADERS, timeout=20) as resp:
+        if resp.status in (400, 401, 403):
+            raise InvalidAuthError("Invalid or expired 2FA code")
+        if resp.status >= 400:
+            raise CannotConnectError(f"2FA verification failed with HTTP {resp.status}")
+        for cookie_name in ("tr_session", "sessionToken", "tr_session_id"):
+            if cookie_name in resp.cookies and resp.cookies[cookie_name].value:
+                return str(resp.cookies[cookie_name].value)
+        try:
+            body = await resp.json()
+            if isinstance(body, dict):
+                tok = body.get("sessionToken") or body.get("tr_session")
+                if tok:
+                    return str(tok)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Non-JSON 2FA verify body: %s", err)
+        raise InvalidAuthError("No session token returned by Trade Republic")

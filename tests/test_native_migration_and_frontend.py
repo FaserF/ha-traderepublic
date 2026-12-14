@@ -1,0 +1,150 @@
+"""Tests for Trade Republic native migration, WS keeper, frontend, and LLM API."""
+
+from __future__ import annotations
+
+import sys
+import types
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from custom_components.traderepublic import llm_api, migration, ws_api, ws_keeper
+from custom_components.traderepublic.const import (
+    AUTH_MODE_ADDON,
+    AUTH_MODE_NATIVE,
+    CONF_ADDON_MIGRATED,
+    CONF_AUTH_MODE,
+    CONF_PHONE_NUMBER,
+    CONF_PIN,
+    CONF_SESSION_TOKEN,
+    DOMAIN,
+)
+from custom_components.traderepublic.frontend import (
+    dashboard_bundle,
+    panel,
+    static_files,
+)
+
+
+async def test_migration_success_stops_addon(hass) -> None:
+    """Verify auto-migration pulls token, verifies WS, updates entry, and stops add-on."""
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.data = {CONF_AUTH_MODE: AUTH_MODE_ADDON, CONF_PIN: "1234"}
+    stop_calls: list[dict] = []
+    hass.services.async_register(
+        "hassio", "addon_stop", lambda call: stop_calls.append(dict(call.data))
+    )
+
+    addon_mock = MagicMock()
+    addon_mock.fetch_session = AsyncMock(
+        return_value=(
+            "edfe50eb-traderepublic",
+            {"session_token": "tok_abc", "phone_number": "+491701234567"},
+        )
+    )
+    addon_mock.close = AsyncMock()
+
+    ws_mock = MagicMock()
+    ws_mock.connect = AsyncMock()
+    ws_mock.verify_session = AsyncMock(return_value=True)
+    ws_mock.close = AsyncMock()
+
+    with (
+        patch.object(
+            hass.config_entries, "async_update_entry", MagicMock()
+        ) as update_entry,
+        patch.object(migration, "AddonClient", return_value=addon_mock),
+        patch.object(migration, "TradeRepublicAPIClient", return_value=ws_mock),
+        patch.object(migration.ir, "async_create_issue"),
+        patch.object(migration.ir, "async_delete_issue"),
+    ):
+        migrated = await migration.async_migrate_from_addon(hass, entry)
+        await hass.async_block_till_done()
+
+    assert migrated is True
+    updated = update_entry.call_args.kwargs["data"]
+    assert updated[CONF_AUTH_MODE] == AUTH_MODE_NATIVE
+    assert updated[CONF_SESSION_TOKEN] == "tok_abc"
+    assert updated[CONF_PHONE_NUMBER] == "+491701234567"
+    assert updated[CONF_ADDON_MIGRATED] is True
+    assert stop_calls == [{"addon": "edfe50eb_traderepublic"}]
+
+
+async def test_migration_does_not_stop_addon_if_ws_fails(hass) -> None:
+    """If native WS verification fails, entry stays untouched and add-on is NOT stopped."""
+    entry = MagicMock()
+    entry.entry_id = "e2"
+    entry.data = {CONF_AUTH_MODE: AUTH_MODE_ADDON}
+    stop_calls: list[dict] = []
+    hass.services.async_register(
+        "hassio", "addon_stop", lambda call: stop_calls.append(dict(call.data))
+    )
+
+    addon_mock = MagicMock()
+    addon_mock.fetch_session = AsyncMock(
+        return_value=(
+            "localhost",
+            {"session_token": "bad_tok", "phone_number": "+49170"},
+        )
+    )
+    addon_mock.close = AsyncMock()
+
+    ws_mock = MagicMock()
+    ws_mock.connect = AsyncMock()
+    ws_mock.verify_session = AsyncMock(return_value=False)
+    ws_mock.close = AsyncMock()
+
+    with (
+        patch.object(
+            hass.config_entries, "async_update_entry", MagicMock()
+        ) as update_entry,
+        patch.object(migration, "AddonClient", return_value=addon_mock),
+        patch.object(migration, "TradeRepublicAPIClient", return_value=ws_mock),
+        patch.object(migration.ir, "async_create_issue") as create_issue,
+    ):
+        migrated = await migration.async_migrate_from_addon(hass, entry)
+        await hass.async_block_till_done()
+
+    assert migrated is False
+    update_entry.assert_not_called()
+    assert stop_calls == []
+    assert create_issue.call_count == 1
+
+
+async def test_static_files_and_cache_keys(hass, tmp_path: Path) -> None:
+    """Static path registers once and cache keys resolve when built."""
+    hass.data = {}
+    hass.async_add_executor_job = AsyncMock(side_effect=lambda fn, *a: fn(*a))
+    tmp_path.mkdir(exist_ok=True)
+    hass.http = MagicMock()
+    hass.http.async_register_static_paths = AsyncMock()
+    http_mod = types.SimpleNamespace(StaticPathConfig=lambda *a, **kw: (a, kw))
+    with (
+        patch.dict(sys.modules, {"homeassistant.components.http": http_mod}),
+        patch.object(static_files, "STATIC_PATH", tmp_path),
+    ):
+        await static_files.async_setup_static_files(hass)
+        await static_files.async_setup_static_files(hass)
+        assert hass.http.async_register_static_paths.await_count == 1
+        (tmp_path / "panel").mkdir(parents=True)
+        (tmp_path / "panel" / panel.PANEL_ENTRY).write_text(
+            "console.log(1)", encoding="utf-8"
+        )
+        (tmp_path / "dashboard").mkdir(parents=True)
+        (tmp_path / "dashboard" / "traderepublic.js").write_text(
+            "console.log(2)", encoding="utf-8"
+        )
+        assert panel._panel_cache_key() is not None
+        assert dashboard_bundle._bundle_url() is not None
+
+
+async def test_llm_api_and_ws_keeper(hass) -> None:
+    """LLM API skips cleanly when unsupported and WS keeper stops cleanly."""
+    hass.data = {}
+    with patch.object(llm_api, "_is_supported", return_value=False):
+        assert await llm_api.async_setup_llm_api(hass) is None
+
+    keeper = ws_keeper.TradeRepublicWSKeeper(hass, "+4912345", "0000", "tok")
+    await keeper.async_stop()
+    ws_api.async_setup_ws_api(hass)
+    assert f"{DOMAIN}_ws_registered" in hass.data

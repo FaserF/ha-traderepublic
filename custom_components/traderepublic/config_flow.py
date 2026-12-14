@@ -24,6 +24,7 @@ from .api import (
 from .const import (
     AUTH_MODE_ADDON,
     AUTH_MODE_MANUAL,
+    AUTH_MODE_NATIVE,
     CONF_ADDON_HOST,
     CONF_ADDON_PORT,
     CONF_AUTH_MODE,
@@ -806,7 +807,11 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                         default=AUTH_MODE_ADDON if detected_host else AUTH_MODE_MANUAL,
                     ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
-                            options=[AUTH_MODE_ADDON, AUTH_MODE_MANUAL],
+                            options=[
+                                AUTH_MODE_NATIVE,
+                                AUTH_MODE_MANUAL,
+                                AUTH_MODE_ADDON,
+                            ],
                             mode=selector.SelectSelectorMode.LIST,
                             translation_key="auth_mode",
                         )

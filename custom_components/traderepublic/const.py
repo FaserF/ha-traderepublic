@@ -16,8 +16,16 @@ CONF_ADDON_HOST = "addon_host"
 CONF_ADDON_PORT = "addon_port"
 
 # Auth Modes
+AUTH_MODE_NATIVE = "native"
 AUTH_MODE_ADDON = "addon"
 AUTH_MODE_MANUAL = "manual"
+CONF_ADDON_MIGRATED = "addon_migrated"
+CONF_ADDON_SLUG = "addon_slug"
+ADDON_SLUGS = (
+    "edfe50eb_traderepublic",
+    "605cee21_traderepublic",
+    "local_traderepublic",
+)
 
 # Default intervals
 DEFAULT_SCAN_INTERVAL = 900  # seconds (15 minutes - helps keep session alive)

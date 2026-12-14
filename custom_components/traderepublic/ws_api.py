@@ -1,0 +1,179 @@
+"""WebSocket API for the Trade Republic embedded panel."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .api import async_web_login_init, async_web_login_verify
+from .const import (
+    AUTH_MODE_NATIVE,
+    CONF_ADDON_MIGRATED,
+    CONF_AUTH_MODE,
+    CONF_PHONE_NUMBER,
+    CONF_PIN,
+    CONF_SESSION_TOKEN,
+    DOMAIN,
+)
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
+DATA_WS_REGISTERED = f"{DOMAIN}_ws_registered"
+
+
+def _get_coord(hass: HomeAssistant) -> Any | None:
+    for item in hass.data.get(DOMAIN, {}).values():
+        if hasattr(item, "config_entry") and hasattr(item, "async_request_refresh"):
+            return item
+    return None
+
+
+@callback
+def async_setup_ws_api(hass: HomeAssistant) -> None:
+    """Register Trade Republic WebSocket commands once."""
+    if DATA_WS_REGISTERED in hass.data:
+        return
+    try:
+        from homeassistant.components import websocket_api
+    except ImportError:
+        return
+
+    @websocket_api.websocket_command({"type": "traderepublic/snapshot"})
+    @websocket_api.async_response
+    async def ws_snapshot(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coord(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
+            return
+        data = coord.data or {}
+        entry = coord.config_entry
+        keeper = hass.data.get(DOMAIN, {}).get(f"{entry.entry_id}_keeper")
+        connection.send_result(
+            msg["id"],
+            {
+                "portfolio_value": float(data.get("portfolio_value") or 0),
+                "available_cash": float(data.get("available_cash") or 0),
+                "invested_capital": float(data.get("invested_capital") or 0),
+                "total_profit": float(data.get("total_profit") or 0),
+                "total_profit_percent": float(data.get("total_profit_percent") or 0),
+                "exemption_total": float(data.get("exemption_total") or 0),
+                "exemption_used": float(data.get("exemption_used") or 0),
+                "savings_plans_count": int(data.get("savings_plans_count") or 0),
+                "positions": list(data.get("positions") or [])[:30],
+                "auth_mode": entry.data.get(CONF_AUTH_MODE, AUTH_MODE_NATIVE),
+                "addon_migrated": bool(entry.data.get(CONF_ADDON_MIGRATED, False)),
+                "has_session": bool(entry.data.get(CONF_SESSION_TOKEN)),
+                "keep_alive_ok": bool(getattr(keeper, "last_ok", False)),
+            },
+        )
+
+    login_init_schema: dict[Any, Any] = {
+        "type": "traderepublic/login_init",
+        vol.Required("phone_number"): str,
+        vol.Required("pin"): str,
+    }
+
+    @websocket_api.websocket_command(login_init_schema)
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_login_init(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        session = async_get_clientsession(hass)
+        res = await async_web_login_init(session, msg["phone_number"], msg["pin"])
+        connection.send_result(msg["id"], {"process_id": res["processId"]})
+
+    login_verify_schema: dict[Any, Any] = {
+        "type": "traderepublic/login_verify",
+        vol.Required("process_id"): str,
+        vol.Required("code"): str,
+        vol.Optional("phone_number"): str,
+        vol.Optional("pin"): str,
+    }
+
+    @websocket_api.websocket_command(login_verify_schema)
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_login_verify(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coord(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
+            return
+        session = async_get_clientsession(hass)
+        token = await async_web_login_verify(session, msg["process_id"], msg["code"])
+        new_data = {
+            **coord.config_entry.data,
+            CONF_AUTH_MODE: AUTH_MODE_NATIVE,
+            CONF_SESSION_TOKEN: token,
+        }
+        if msg.get("phone_number"):
+            new_data[CONF_PHONE_NUMBER] = msg["phone_number"]
+        if msg.get("pin"):
+            new_data[CONF_PIN] = msg["pin"]
+        hass.config_entries.async_update_entry(coord.config_entry, data=new_data)
+        await coord.async_request_refresh()
+        connection.send_result(msg["id"], {"ok": True})
+
+    set_cookie_schema: dict[Any, Any] = {
+        "type": "traderepublic/set_cookie",
+        vol.Required("session_token"): str,
+    }
+
+    @websocket_api.websocket_command(set_cookie_schema)
+    @websocket_api.require_admin
+    @websocket_api.async_response
+    async def ws_set_cookie(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coord(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
+            return
+        tok = msg["session_token"].strip().strip('"').strip("'")
+        hass.config_entries.async_update_entry(
+            coord.config_entry,
+            data={
+                **coord.config_entry.data,
+                CONF_AUTH_MODE: AUTH_MODE_NATIVE,
+                CONF_SESSION_TOKEN: tok,
+            },
+        )
+        await coord.async_request_refresh()
+        connection.send_result(msg["id"], {"ok": True})
+
+    @websocket_api.websocket_command({"type": "traderepublic/refresh"})
+    @websocket_api.async_response
+    async def ws_refresh(
+        hass: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        coord = _get_coord(hass)
+        if coord is None:
+            connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
+            return
+        await coord.async_request_refresh()
+        connection.send_result(msg["id"], {"ok": True})
+
+    websocket_api.async_register_command(hass, ws_snapshot)
+    websocket_api.async_register_command(hass, ws_login_init)
+    websocket_api.async_register_command(hass, ws_login_verify)
+    websocket_api.async_register_command(hass, ws_set_cookie)
+    websocket_api.async_register_command(hass, ws_refresh)
+    hass.data[DATA_WS_REGISTERED] = True

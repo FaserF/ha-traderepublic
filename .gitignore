@@ -63,3 +63,7 @@ certs/
 /scratch
 *.log
 config_entry-*.json
+
+# Built frontend assets (packaged on release)
+custom_components/*/static/
+node_modules/
