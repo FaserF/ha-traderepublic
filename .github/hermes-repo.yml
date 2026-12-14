@@ -28,3 +28,5 @@ permissions:
   - autofix
   - pause
   min_ha_version: 2026.11.0
+deprecated: true
+replacement: "FaserF/ha-finance-hub"
