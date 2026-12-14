@@ -16,8 +16,6 @@ from .api import (
     async_web_login_init,
     async_web_login_verify,
 )
-
-_LOGGER = logging.getLogger(__name__)
 from .const import (
     AUTH_MODE_NATIVE,
     CONF_ADDON_MIGRATED,
@@ -28,6 +26,8 @@ from .const import (
     CONF_SESSION_TOKEN,
     DOMAIN,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
