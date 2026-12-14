@@ -106,10 +106,11 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
             interval_seconds = max(15, configured_interval)
         else:
             # Direct API mode: enforce strict anti-ban intervals (min 10m, default 15m)
-            interval_seconds = max(
-                MIN_SCAN_INTERVAL,
+            configured = entry.options.get(
+                CONF_SCAN_INTERVAL,
                 config.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
             )
+            interval_seconds = max(MIN_SCAN_INTERVAL, int(configured))
 
         super().__init__(
             hass,
@@ -388,6 +389,24 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                 "Trade Republic Add-on mode: unexpected code path reached. "
                 "All TR traffic must go through the Add-on."
             )
+
+        # Rapid-restart anti-ban guard: reuse persisted cache if last live fetch was < 2m ago
+        if (
+            not self._force_update
+            and not self._has_fetched_live
+            and self._last_success is not None
+            and self.data
+            and (dt_util.now() - self._last_success) < timedelta(minutes=2)
+            and (
+                self.data.get("net_value", 0.0) > 0.0
+                or self.data.get("available_cash", 0.0) > 0.0
+            )
+        ):
+            _LOGGER.debug(
+                "Using cached Trade Republic data on rapid restart (last success: %s)",
+                self._last_success,
+            )
+            return self.data
 
         # Restart resistance (only if update is not forced and we already completed a live fetch in this lifecycle)
         if (

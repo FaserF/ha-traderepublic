@@ -26,7 +26,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class TradeRepublicWSKeeper:
-    """Rotates tr_session via tr_refresh every ~180s and keeps WS session alive."""
+    """Rotates tr_session via tr_refresh every ~240s and keeps WS session alive."""
 
     def __init__(
         self,
@@ -37,7 +37,7 @@ class TradeRepublicWSKeeper:
         *,
         entry: ConfigEntry | None = None,
         refresh_token: str = "",
-        interval_seconds: int = 180,
+        interval_seconds: int = 240,
     ) -> None:
         self._hass = hass
         self._entry = entry
@@ -106,25 +106,28 @@ class TradeRepublicWSKeeper:
                 await self.async_rotate_now()
 
         backoff = self._interval
+        cycle = 0
         while True:
             try:
                 if self._refresh_token:
                     await self.async_rotate_now()
-                client = TradeRepublicAPIClient(
-                    self._phone, self._pin, session_token=self._token
-                )
-                try:
-                    await client.connect()
-                    self.last_ok = await client.verify_session()
-                    backoff = self._interval
-                finally:
-                    await client.close()
+                if not self.last_ok or cycle % 2 == 0:
+                    client = TradeRepublicAPIClient(
+                        self._phone, self._pin, session_token=self._token
+                    )
+                    try:
+                        await client.connect()
+                        self.last_ok = await client.verify_session()
+                    finally:
+                        await client.close()
+                backoff = self._interval
+                cycle += 1
             except asyncio.CancelledError:
                 raise
             except InvalidAuthError as err:
                 self.last_ok = False
                 _LOGGER.warning("Trade Republic session refresh rejected: %s", err)
-                backoff = min(backoff * 2, 1800)
+                backoff = 3600
             except Exception as err:  # noqa: BLE001
                 self.last_ok = False
                 _LOGGER.debug("WS keep-alive heartbeat failed: %s", err)
