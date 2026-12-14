@@ -7,6 +7,7 @@ import argparse
 import io
 import re
 import sys
+from pathlib import Path
 from typing import Any
 
 if __package__ == "scripts":
@@ -355,6 +356,8 @@ def render_changelog(
 ) -> str:
     """Render categorized buckets into GitHub Release or CHANGELOG.md markdown."""
     out: list[str] = []
+    if not caution:
+        caution = _read_deprecation_caution()
     if heading:
         out.extend([heading, ""])
     if caution:
@@ -504,6 +507,36 @@ def render_changelog(
     return "\n".join(out).rstrip() + "\n"
 
 
+def _read_deprecation_caution() -> str:
+    """Return a [!CAUTION] block if .github/hermes-repo.yml marks this repo deprecated."""
+    meta_path = Path(".github/hermes-repo.yml")
+    if not meta_path.is_file():
+        return ""
+    try:
+        text = meta_path.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    if not re.search(
+        r"^\s*(?:deprecated\s*:\s*true|stage\s*:\s*deprecated)\b",
+        text,
+        re.MULTILINE | re.IGNORECASE,
+    ):
+        return ""
+    repl_m = re.search(
+        r'^\s*replacement\s*:\s*["\']?([^"\'\n]+?)["\']?\s*$', text, re.MULTILINE
+    )
+    repl = repl_m.group(1).strip() if repl_m else ""
+    caution = (
+        "> [!CAUTION]\n"
+        "> **DEPRECATED / END OF LIFE:** This integration is no longer maintained and will receive no further updates.\n"
+        "> **AUTOMATIC MIGRATION:** Updating to this release will **AUTOMATICALLY** migrate your configuration to the replacement integration and register it in **Home Assistant Marketplace**."
+    )
+    if repl:
+        url = repl if repl.startswith("http") else f"https://github.com/{repl}"
+        caution += f"\n> Replacement repository: [{repl}]({url})"
+    return caution
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate structured git changelog.")
     parser.add_argument(
@@ -556,6 +589,7 @@ def main() -> int:
         if (args.highlight_latest or is_edge_heading)
         else ""
     )
+    caution = _read_deprecation_caution()
     rendered = render_changelog(
         buckets,
         commit_authors,
@@ -565,6 +599,7 @@ def main() -> int:
         total_raw=total_raw,
         output_format=args.output_format,
         heading=args.heading,
+        caution=caution,
         custom_note=args.custom_note,
         latest_highlight=latest_highlight,
     )
