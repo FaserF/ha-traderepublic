@@ -6,15 +6,6 @@
 
 ---
 
-# ⚠️ DEPRECATED — Merged into `FaserF/ha-fints`
-
-> [!CAUTION]
-> **This standalone integration is deprecated and has been merged into [`FaserF/ha-fints` (Finance & Banking Hub)](https://github.com/FaserF/ha-fints).**
-> Consolidating Trade Republic into `ha-fints` simplifies maintenance and unifies FinTS 3.0, Open Banking (PSD2), and Native Trade Republic API inside one integration and **Finance Copilot** UI.
-> Existing `traderepublic` entries are **automatically migrated** into `ha-fints` (and disabled to avoid duplicate polling) once `ha-fints` is installed.
-
----
-
 # Trade Republic (for Home Assistant)
 
 <!-- ha-marketplace:exclude-start -->
@@ -36,27 +27,10 @@ A **Home Assistant custom integration** for **Trade Republic**. It securely fetc
 ## 🧭 Quick Links
 
 - [✨ Features](#-features)
-- [⚖️ ha-traderepublic vs. ha-fints](#️-ha-traderepublic-vs-ha-fints)
 - [📦 Installation](#-installation)
 - [⚙️ Configuration & Native Mode](#️-configuration--native-mode)
 - [📡 Entities](#-entities)
 - [🛡️ Anti-Ban / Rate-Limit Protection](#️-anti-ban--rate-limit-protection)
-
----
-
-## ⚖️ `ha-traderepublic` vs. `ha-fints`
-
-Looking for multi-bank support (ING, DKB, Sparkasse, Revolut, N26) or a unified Wealth & Cashflow Hub? Check out **[FaserF/ha-fints](https://github.com/FaserF/ha-fints)**! Both integrations complement each other — `ha-fints` automatically discovers `ha-traderepublic` in Home Assistant and merges your Trade Republic depot into the central Wealth & Portfolio Hub.
-
-| Feature | `ha-traderepublic` (This Integration) | `ha-fints` (via Enable Banking PSD2) |
-|---|---|---|
-| **Auth Method** | Native TR v2 Push/2FA + WebSocket Keep-Alive (no add-on needed) | Official PSD2 OAuth2 (90-day consent renewal) |
-| **Cash Balance & ECB Interest** | Yes | Yes (Cash/Tagesgeld only) |
-| **Full Depot & Positions (ETFs, Stocks, Crypto)** | **Yes** (ISIN, pieces, buy-in, PnL) | No (PSD2 only covers cash accounts) |
-| **Savings Plans (`Sparpläne`)** | **Yes** | No |
-| **Exemption Order (`Freistellungsauftrag`)** | **Yes** | No |
-| **Other Banks (ING, DKB, Revolut, N26, 2,500+)** | No (Trade Republic only) | **Yes** (FinTS 3.0 + PSD2 Open Banking) |
-| **Cashflow, Budgets & Wealth Hub** | Basic | **Yes** (auto-discovers `ha-traderepublic`) |
 
 ---
 
