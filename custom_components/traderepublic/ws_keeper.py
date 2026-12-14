@@ -8,7 +8,7 @@ import logging
 import random
 from typing import TYPE_CHECKING
 
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers import storage
 
 from .api import (
     InvalidAuthError,
@@ -16,7 +16,7 @@ from .api import (
     async_refresh_session,
     is_jwt_expired,
 )
-from .const import CONF_REFRESH_TOKEN, CONF_SESSION_TOKEN
+from .const import CONF_REFRESH_TOKEN, CONF_SESSION_TOKEN, DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -49,6 +49,11 @@ class TradeRepublicWSKeeper:
         self._task: asyncio.Task[None] | None = None
         self._rotate_lock = asyncio.Lock()
         self.last_ok: bool = False
+        self._token_store: storage.Store[dict[str, str]] | None = (
+            storage.Store(hass, 1, f"{DOMAIN}_tokens_{entry.entry_id}")
+            if entry is not None
+            else None
+        )
 
     def update_tokens(
         self, session_token: str, refresh_token: str | None = None
@@ -78,16 +83,19 @@ class TradeRepublicWSKeeper:
         if not self._refresh_token:
             return False
         async with self._rotate_lock:
-            session = async_get_clientsession(self._hass)
-            tokens = await async_refresh_session(
-                session, self._token, self._refresh_token
-            )
+            tokens = await async_refresh_session(None, self._token, self._refresh_token)
             self._token = tokens["session_token"]
             if tokens.get("refresh_token"):
                 self._refresh_token = tokens["refresh_token"]
+            if self._token_store is not None:
+                with contextlib.suppress(Exception):
+                    await self._token_store.async_save(
+                        {
+                            CONF_SESSION_TOKEN: self._token,
+                            CONF_REFRESH_TOKEN: self._refresh_token,
+                        }
+                    )
             if self._entry is not None:
-                from .const import DOMAIN
-
                 self._hass.data.setdefault(DOMAIN, {}).setdefault(
                     "_ignore_next_reload", set()
                 ).add(self._entry.entry_id)
@@ -99,7 +107,20 @@ class TradeRepublicWSKeeper:
                 self._hass.config_entries.async_update_entry(self._entry, data=new_data)
             return True
 
+    async def async_load_tokens(self) -> None:
+        """Restore persisted rotated tokens if newer than ConfigEntry."""
+        if self._token_store is None:
+            return
+        saved = await self._token_store.async_load()
+        if not isinstance(saved, dict):
+            return
+        if saved.get(CONF_REFRESH_TOKEN):
+            self._refresh_token = saved[CONF_REFRESH_TOKEN]
+        if saved.get(CONF_SESSION_TOKEN):
+            self._token = saved[CONF_SESSION_TOKEN]
+
     async def _run(self) -> None:
+        await self.async_load_tokens()
         # Immediately rotate on startup if tr_session expired while HA was down
         if self._refresh_token and is_jwt_expired(self._token, leeway_seconds=90):
             with contextlib.suppress(Exception):
@@ -109,7 +130,9 @@ class TradeRepublicWSKeeper:
         cycle = 0
         while True:
             try:
-                if self._refresh_token:
+                if self._refresh_token and is_jwt_expired(
+                    self._token, leeway_seconds=60
+                ):
                     await self.async_rotate_now()
                 if not self.last_ok or cycle % 2 == 0:
                     client = TradeRepublicAPIClient(

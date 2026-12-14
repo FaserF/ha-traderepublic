@@ -1166,19 +1166,34 @@ async def async_refresh_session(
         raise InvalidAuthError("No refresh token available")
     if refresh_token == "demo_refresh_xyz":
         return {"session_token": "demo_token_xyz", "refresh_token": "demo_refresh_xyz"}
-    cookies = f"tr_refresh={refresh_token}"
-    if session_token:
-        cookies = f"tr_session={session_token}; {cookies}"
-    headers = {**_build_tr_web_headers(), "Cookie": cookies}
-    async with session.get(TR_AUTH_SESSION_URL, headers=headers, timeout=20) as resp:
-        if resp.status in (401, 403):
-            raise InvalidAuthError(f"Refresh token expired or rejected ({resp.status})")
-        if resp.status >= 400:
-            raise CannotConnectError(f"Session refresh failed with HTTP {resp.status}")
-        body = None
-        with contextlib.suppress(Exception):
-            body = await resp.json()
-        tokens = _extract_tokens(resp, body)
-        if "session_token" not in tokens:
-            raise InvalidAuthError("Session refresh did not return a new tr_session")
-        return tokens
+    headers = {**_build_tr_web_headers(), "Cookie": f"tr_refresh={refresh_token}"}
+    own_session = None
+    if session is None:
+        import aiohttp
+
+        own_session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
+        session = own_session
+    try:
+        async with session.get(
+            TR_AUTH_SESSION_URL, headers=headers, timeout=20
+        ) as resp:
+            if resp.status in (401, 403):
+                raise InvalidAuthError(
+                    f"Refresh token expired or rejected ({resp.status})"
+                )
+            if resp.status >= 400:
+                raise CannotConnectError(
+                    f"Session refresh failed with HTTP {resp.status}"
+                )
+            body = None
+            with contextlib.suppress(Exception):
+                body = await resp.json()
+            tokens = _extract_tokens(resp, body)
+            if "session_token" not in tokens:
+                raise InvalidAuthError(
+                    "Session refresh did not return a new tr_session"
+                )
+            return tokens
+    finally:
+        if own_session is not None:
+            await own_session.close()
