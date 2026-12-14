@@ -7,6 +7,9 @@ import types
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+from homeassistant.core import HomeAssistant
+
 from custom_components.traderepublic import llm_api, migration, ws_api, ws_keeper
 from custom_components.traderepublic.const import (
     AUTH_MODE_ADDON,
@@ -204,3 +207,67 @@ async def test_refresh_session_and_jwt_expiry(hass) -> None:
     assert upd.call_args.kwargs["data"]["refresh_token"] == "ref_2"
     demo = await async_refresh_session(None, "tok", "demo_refresh_xyz")
     assert demo["session_token"] == "demo_token_xyz"
+
+
+@pytest.mark.asyncio
+async def test_reauth_native_uses_reauth_confirm_native_and_persists_refresh_token(
+    hass: HomeAssistant, mock_config_entry
+) -> None:
+    """Native reauth must render reauth_confirm_native (no addon_host) and save refresh_token."""
+    from custom_components.traderepublic.config_flow import TradeRepublicConfigFlow
+    from custom_components.traderepublic.const import (
+        AUTH_MODE_NATIVE,
+        CONF_AUTH_MODE,
+        CONF_PHONE_NUMBER,
+        CONF_REFRESH_TOKEN,
+    )
+
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        data={
+            **mock_config_entry.data,
+            CONF_AUTH_MODE: AUTH_MODE_NATIVE,
+            CONF_PHONE_NUMBER: "+491701234567",
+        },
+    )
+    flow = TradeRepublicConfigFlow()
+    flow.hass = hass
+    flow.context = {"entry_id": mock_config_entry.entry_id}
+
+    res_form = await flow.async_step_reauth(mock_config_entry.data)
+    assert res_form["type"] == "form"
+    assert res_form["step_id"] == "reauth_confirm_native"
+
+    with (
+        patch(
+            "custom_components.traderepublic.config_flow.async_get_clientsession",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.traderepublic.config_flow.async_web_login_init",
+            AsyncMock(return_value={"processId": "proc_123"}),
+        ),
+        patch(
+            "custom_components.traderepublic.config_flow.async_web_login_verify",
+            AsyncMock(
+                return_value={
+                    "session_token": "sess_native_1",
+                    "refresh_token": "ref_native_1",
+                }
+            ),
+        ),
+        patch.object(hass.config_entries, "async_reload", AsyncMock()),
+    ):
+        res_mfa = await flow.async_step_reauth_confirm_native(
+            user_input={CONF_PHONE_NUMBER: "+491701234567", "pin": "1234"}
+        )
+        assert res_mfa["type"] == "form"
+        assert res_mfa["step_id"] == "mfa"
+
+        res_done = await flow.async_step_mfa(user_input={"code": "5555"})
+        assert res_done["type"] == "abort"
+        assert res_done["reason"] == "reauth_successful"
+        assert mock_config_entry.data[CONF_AUTH_MODE] == AUTH_MODE_NATIVE
+        assert mock_config_entry.data[CONF_SESSION_TOKEN] == "sess_native_1"
+        assert mock_config_entry.data[CONF_REFRESH_TOKEN] == "ref_native_1"

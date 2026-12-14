@@ -89,6 +89,15 @@
       "reauth_ingress": {
         "title": "Trade Republic Add-on Web-Oberfläche",
         "description": "Öffne die Trade Republic Add-on Web-Oberfläche über den Link unten, melde dich dort an und klicke anschließend hier auf Absenden.\n\n👉 [Trade Republic Add-on Web-Oberfläche öffnen]({ingress_url})"
+      },
+      "reauth_confirm_native": {
+        "title": "Trade Republic neu authentifizieren",
+        "description": "Deine Sitzung ist abgelaufen.\n\nMelde dich nativ mit deiner Trade Republic PIN (2FA Push/SMS) an, damit die Sitzung nach Home Assistant-Neustarts automatisch erneuert wird, oder füge manuell ein `tr_session`-Token ein.",
+        "data": {
+          "phone_number": "Telefonnummer (z. B. +491701234567)",
+          "pin": "PIN (4-6 Ziffern, für native 2FA)",
+          "session_token": "Session Token (optionaler manueller Fallback)"
+        }
       }
     },
     "error": {
