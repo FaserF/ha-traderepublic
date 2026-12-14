@@ -1,3 +1,10 @@
+## Native Mode & Add-on Migration
+
+Trade Republic now runs **100% natively inside Home Assistant** (pure Python REST 2FA + WebSocket keep-alive + embedded Sidebar Panel & Dashboard Cards) — the legacy `traderepublic` add-on is deprecated.
+
+- **Automatic Migration:** Existing add-on setups automatically pull their active `session_token`, verify native WebSocket connectivity, switch to `native` mode, and stop the legacy add-on via Supervisor.
+- **Embedded Panel (`/traderepublic`):** Portfolio overview, native 2FA sign-in, and manual `tr_session` cookie fallback.
+
 ﻿# Trade Republic (for Home Assistant)
 
 <!-- ha-marketplace:exclude-start -->

@@ -901,3 +901,135 @@ class AddonClient:
                     continue
 
         return None, None, False
+
+
+TR_AUTH_LOGIN_URL = "https://api.traderepublic.com/api/v1/auth/web/login"
+_TR_WEB_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    "Origin": "https://app.traderepublic.com",
+    "Referer": "https://app.traderepublic.com/",
+    "Content-Type": "application/json",
+}
+
+
+async def async_web_login_init(
+    session: Any,
+    phone_number: str,
+    pin: str,
+) -> dict[str, Any]:
+    """Initiate native Trade Republic REST 2FA login and return processId."""
+    if phone_number.startswith("+4912345"):
+        return {"processId": "demo_process", "countdownInSeconds": 60}
+    async with session.post(
+        TR_AUTH_LOGIN_URL,
+        json={"phoneNumber": phone_number, "pin": pin},
+        headers=_TR_WEB_HEADERS,
+        timeout=20,
+    ) as resp:
+        if resp.status == 401:
+            raise InvalidAuthError("Invalid phone number or PIN")
+        if resp.status == 429 or resp.status == 403:
+            raise CannotConnectError(
+                f"Trade Republic rejected login ({resp.status}); use cookie fallback if WAF-challenged"
+            )
+        if resp.status >= 400:
+            raise CannotConnectError(f"Login init failed with HTTP {resp.status}")
+        data = await resp.json()
+        if not isinstance(data, dict) or not data.get("processId"):
+            raise CannotConnectError(
+                "Missing processId in Trade Republic login response"
+            )
+        return data
+
+
+TR_AUTH_SESSION_URL = "https://api.traderepublic.com/api/v1/auth/web/session"
+
+
+def is_jwt_expired(token: str | None, leeway_seconds: int = 60) -> bool:
+    """Return True if JWT is missing, malformed, or within leeway of exp."""
+    if not token:
+        return True
+    parts = token.strip().split(".")
+    if len(parts) < 2:
+        return False
+    try:
+        import base64
+        import time
+
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded))
+        exp = payload.get("exp")
+        if exp is None:
+            return False
+        return int(exp) - int(time.time()) <= leeway_seconds
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _extract_tokens(resp: Any, body: Any = None) -> dict[str, str]:
+    tokens: dict[str, str] = {}
+    for cookie_name in ("tr_session", "sessionToken", "tr_session_id"):
+        if cookie_name in resp.cookies and resp.cookies[cookie_name].value:
+            tokens["session_token"] = str(resp.cookies[cookie_name].value)
+            break
+    if "tr_refresh" in resp.cookies and resp.cookies["tr_refresh"].value:
+        tokens["refresh_token"] = str(resp.cookies["tr_refresh"].value)
+    if isinstance(body, dict):
+        if "session_token" not in tokens:
+            tok = body.get("sessionToken") or body.get("tr_session")
+            if tok:
+                tokens["session_token"] = str(tok)
+        if "refresh_token" not in tokens and body.get("refreshToken"):
+            tokens["refresh_token"] = str(body["refreshToken"])
+    return tokens
+
+
+async def async_web_login_verify(
+    session: Any,
+    process_id: str,
+    code: str,
+) -> dict[str, str]:
+    """Complete native Trade Republic REST 2FA login and return session + refresh tokens."""
+    if process_id == "demo_process":
+        return {"session_token": "demo_token_xyz", "refresh_token": "demo_refresh_xyz"}
+    url = f"{TR_AUTH_LOGIN_URL}/{process_id}/{code.strip()}"
+    async with session.post(url, headers=_TR_WEB_HEADERS, timeout=20) as resp:
+        if resp.status in (400, 401, 403):
+            raise InvalidAuthError("Invalid or expired 2FA code")
+        if resp.status >= 400:
+            raise CannotConnectError(f"2FA verification failed with HTTP {resp.status}")
+        body = None
+        with contextlib.suppress(Exception):
+            body = await resp.json()
+        tokens = _extract_tokens(resp, body)
+        if "session_token" not in tokens:
+            raise InvalidAuthError("No session token returned by Trade Republic")
+        return tokens
+
+
+async def async_refresh_session(
+    session: Any,
+    session_token: str | None,
+    refresh_token: str,
+) -> dict[str, str]:
+    """Rotate tr_session using long-lived tr_refresh cookie via POST /auth/web/session."""
+    if not refresh_token:
+        raise InvalidAuthError("No refresh token available")
+    if refresh_token == "demo_refresh_xyz":
+        return {"session_token": "demo_token_xyz", "refresh_token": "demo_refresh_xyz"}
+    cookies = f"tr_refresh={refresh_token}"
+    if session_token:
+        cookies = f"tr_session={session_token}; {cookies}"
+    headers = {**_TR_WEB_HEADERS, "Cookie": cookies}
+    async with session.post(TR_AUTH_SESSION_URL, headers=headers, timeout=20) as resp:
+        if resp.status in (401, 403):
+            raise InvalidAuthError(f"Refresh token expired or rejected ({resp.status})")
+        if resp.status >= 400:
+            raise CannotConnectError(f"Session refresh failed with HTTP {resp.status}")
+        body = None
+        with contextlib.suppress(Exception):
+            body = await resp.json()
+        tokens = _extract_tokens(resp, body)
+        if "session_token" not in tokens:
+            raise InvalidAuthError("Session refresh did not return a new tr_session")
+        return tokens

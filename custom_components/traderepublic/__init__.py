@@ -13,13 +13,24 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AddonClient
 from .const import (
+    AUTH_MODE_NATIVE,
     CONF_ADDON_HOST,
     CONF_ADDON_PORT,
+    CONF_AUTH_MODE,
+    CONF_PHONE_NUMBER,
+    CONF_PIN,
+    CONF_REFRESH_TOKEN,
+    CONF_SESSION_TOKEN,
     DEFAULT_ADDON_HOST,
     DEFAULT_ADDON_PORT,
     DOMAIN,
 )
 from .coordinator import TradeRepublicDataUpdateCoordinator
+from .frontend import async_setup_frontend
+from .llm_api import async_setup_llm_api
+from .migration import async_migrate_from_addon
+from .ws_api import async_setup_ws_api
+from .ws_keeper import TradeRepublicWSKeeper
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
@@ -33,8 +44,16 @@ SERVICE_GET_TRANSACTIONS_SCHEMA = vol.Schema(
 )
 
 
+async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+    """Set up global Trade Republic WebSocket API."""
+    async_setup_ws_api(hass)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Trade Republic from a config entry."""
+    async_setup_ws_api(hass)
+    await async_migrate_from_addon(hass, entry)
     coordinator = TradeRepublicDataUpdateCoordinator(hass, entry)
 
     # Load cache (anti-ban restart resistance)
@@ -121,6 +140,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             supports_response=SupportsResponse.ONLY,
         )
 
+    entry.async_on_unload(await async_setup_frontend(hass))
+    if (unload_llm := await async_setup_llm_api(hass)) is not None:
+        entry.async_on_unload(unload_llm)
+
+    if entry.data.get(CONF_AUTH_MODE) == AUTH_MODE_NATIVE and entry.data.get(
+        CONF_SESSION_TOKEN
+    ):
+        keeper = TradeRepublicWSKeeper(
+            hass,
+            str(entry.data.get(CONF_PHONE_NUMBER, "")),
+            str(entry.data.get(CONF_PIN, "")),
+            str(entry.data.get(CONF_SESSION_TOKEN, "")),
+            entry=entry,
+            refresh_token=str(entry.data.get(CONF_REFRESH_TOKEN, "")),
+        )
+        hass.data[DOMAIN][f"{entry.entry_id}_keeper"] = keeper
+        keeper.start()
+        entry.async_on_unload(keeper.async_stop)
+
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     return True
@@ -137,6 +175,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     ) and DOMAIN in hass.data:
         hass.data[DOMAIN].pop(entry.entry_id, None)
+        hass.data[DOMAIN].pop(f"{entry.entry_id}_keeper", None)
 
         # Unregister service if no coordinators remain
         remaining = [
