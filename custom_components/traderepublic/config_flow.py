@@ -71,6 +71,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
         self._addon_port: int = DEFAULT_ADDON_PORT
         self._addon_2fa_timed_out: bool = False
         self._rest_process_id: str | None = None
+        self._rest_required_action: str = "DEVICE_CONFIRMATION"
 
     async def _async_finish_addon_auth(
         self, token: str, phone: str, host: str, port: int
@@ -1078,11 +1079,25 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                     _LOGGER.error("Unexpected error during MFA verification: %s", exc)
                     errors["base"] = "unknown"
 
+        step = (
+            "mfa_push"
+            if (
+                self._rest_process_id
+                and self._rest_required_action != "AUTHENTICATOR_VERIFICATION"
+            )
+            else "mfa"
+        )
         return self.async_show_form(
-            step_id="mfa",
+            step_id=step,
             data_schema=vol.Schema({vol.Optional("code", default=""): str}),
             errors=errors,
         )
+
+    async def async_step_mfa_push(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle app push-approval step (optional fallback code)."""
+        return await self.async_step_mfa(user_input)
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -1282,7 +1297,12 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                             self._pin.strip(),
                         )
                         self._rest_process_id = str(res["processId"])
-                        return await self.async_step_mfa()
+                        self._rest_required_action = str(
+                            res.get("requiredAction") or "DEVICE_CONFIRMATION"
+                        )
+                        if self._rest_required_action == "AUTHENTICATOR_VERIFICATION":
+                            return await self.async_step_mfa()
+                        return await self.async_step_mfa_push()
                     except CannotConnectError:
                         errors["base"] = "cannot_connect"
                     except InvalidAuthError:

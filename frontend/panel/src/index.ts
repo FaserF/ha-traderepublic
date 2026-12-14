@@ -12,6 +12,7 @@ export class TradeRepublicPanel extends LitElement {
   @state() private _phone = "";
   @state() private _pin = "";
   @state() private _processId = "";
+  @state() private _requiredAction = "DEVICE_CONFIRMATION";
   @state() private _code = "";
   @state() private _cookie = "";
   @state() private _refreshCookie = "";
@@ -60,13 +61,17 @@ export class TradeRepublicPanel extends LitElement {
     this._error = "";
     this._msg = "";
     try {
-      const res = await this.hass.callWS<{ process_id: string }>({
+      const res = await this.hass.callWS<{ process_id: string; required_action?: string }>({
         type: "traderepublic/login_init",
         phone_number: this._phone.trim(),
         pin: this._pin.trim()
       });
       this._processId = res.process_id;
-      this._msg = "2FA code sent to your Trade Republic app.";
+      this._requiredAction = res.required_action ?? "DEVICE_CONFIRMATION";
+      this._msg =
+        this._requiredAction === "AUTHENTICATOR_VERIFICATION"
+          ? "Authenticator code required. Enter the code and click Verify Code."
+          : "Push notification sent! Approve the login in your Trade Republic app, then click 'I Approved in App'.";
     } catch (err) {
       this._error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -136,8 +141,10 @@ export class TradeRepublicPanel extends LitElement {
         <div class="card">
           <strong>Native 2FA Login (No Add-on Required)</strong>
           ${!this._processId
-            ? html`<div class="row"><input placeholder="+49..." .value=${this._phone} @input=${(e: Event) => (this._phone = (e.target as HTMLInputElement).value)} /><input type="password" placeholder="4-digit PIN" .value=${this._pin} @input=${(e: Event) => (this._pin = (e.target as HTMLInputElement).value)} /><button @click=${this._init2FA} ?disabled=${this._busy}>Send 2FA Code</button></div>`
-            : html`<div class="row"><input placeholder="Optional Authenticator Code (leave empty for App Push)" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} /><button @click=${this._verify2FA} ?disabled=${this._busy}>Confirm App Push / Verify</button></div>`}
+            ? html`<div class="row"><input placeholder="+49..." .value=${this._phone} @input=${(e: Event) => (this._phone = (e.target as HTMLInputElement).value)} /><input type="password" placeholder="4-digit PIN" .value=${this._pin} @input=${(e: Event) => (this._pin = (e.target as HTMLInputElement).value)} /><button @click=${this._init2FA} ?disabled=${this._busy}>Sign In (App Push / 2FA)</button></div>`
+            : this._requiredAction === "AUTHENTICATOR_VERIFICATION"
+              ? html`<div class="row"><input placeholder="Authenticator / 2FA Code" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} /><button @click=${this._verify2FA} ?disabled=${this._busy}>Verify Code</button><button class="ghost" @click=${() => { this._processId = ""; this._code = ""; }} ?disabled=${this._busy}>Cancel</button></div>`
+              : html`<div class="row"><button @click=${this._verify2FA} ?disabled=${this._busy}>I Approved in App</button><input placeholder="Optional code (only if app shows one)" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} /><button class="ghost" @click=${() => { this._processId = ""; this._code = ""; }} ?disabled=${this._busy}>Cancel</button></div>`}
         </div>
         <div class="card">
           <strong>Manual tr_session Cookie Fallback (If WAF-Challenged)</strong>

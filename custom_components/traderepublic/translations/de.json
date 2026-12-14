@@ -57,10 +57,10 @@
         }
       },
       "mfa": {
-        "title": "Zwei-Faktor-Authentifizierung",
-        "description": "Bestätige die Anmeldeanfrage in deiner Trade Republic Smartphone-App (lasse das Code-Feld leer und klicke auf Absenden) oder gib den Bestätigungscode ein, falls angefordert.",
+        "title": "Bestätigungscode eingeben",
+        "description": "Bitte gib den Bestätigungscode aus deiner Authenticator-App oder SMS ein.",
         "data": {
-          "code": "Verifizierungscode"
+          "code": "Bestätigungscode"
         }
       },
       "reauth_confirm": {
@@ -97,6 +97,13 @@
           "phone_number": "Telefonnummer (z. B. +491701234567)",
           "pin": "PIN (4-6 Ziffern, für native 2FA)",
           "session_token": "Session Token (optionaler manueller Fallback)"
+        }
+      },
+      "mfa_push": {
+        "title": "Anmeldung in der Trade Republic App bestätigen",
+        "description": "📱 **App-Freigabe angefordert!**\n\n1. Öffne die **Trade Republic App** auf deinem Smartphone.\n2. Tippe bei der Anmelde-Anfrage auf **Bestätigen / Freigeben**.\n3. Klicke anschließend hier auf **Absenden** (kein Code nötig).\n\n*(Falls deine App stattdessen einen Zahlencode anzeigt, gib ihn unten ein.)*",
+        "data": {
+          "code": "Bestätigungscode (optional — bei App-Push leer lassen)"
         }
       }
     },

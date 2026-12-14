@@ -57,10 +57,10 @@
         }
       },
       "mfa": {
-        "title": "Two-Factor Authentication",
-        "description": "Confirm the login prompt in your Trade Republic smartphone app (leave the code blank and click Submit), or enter the verification code if prompted.",
+        "title": "Enter Verification Code",
+        "description": "Please enter the verification code from your Authenticator app or SMS.",
         "data": {
-          "code": "Verification Code"
+          "code": "Verification code"
         }
       },
       "reauth_confirm": {
@@ -97,6 +97,13 @@
           "phone_number": "Phone Number (e.g. +491701234567)",
           "pin": "PIN (4-6 digits, for native 2FA)",
           "session_token": "Session Token (optional manual fallback)"
+        }
+      },
+      "mfa_push": {
+        "title": "Approve Login in Trade Republic App",
+        "description": "📱 **App approval requested!**\n\n1. Open the **Trade Republic app** on your smartphone.\n2. Tap **Confirm / Approve** on the login prompt.\n3. Return here and click **Submit** (no code needed).\n\n*(If your app shows a verification code instead, enter it below.)*",
+        "data": {
+          "code": "Verification code (optional — leave blank for App Push)"
         }
       }
     },

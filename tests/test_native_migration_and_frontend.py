@@ -263,9 +263,9 @@ async def test_reauth_native_uses_reauth_confirm_native_and_persists_refresh_tok
             user_input={CONF_PHONE_NUMBER: "+491701234567", "pin": "1234"}
         )
         assert res_mfa["type"] == "form"
-        assert res_mfa["step_id"] == "mfa"
+        assert res_mfa["step_id"] == "mfa_push"
 
-        res_done = await flow.async_step_mfa(user_input={"code": "5555"})
+        res_done = await flow.async_step_mfa_push(user_input={"code": ""})
         assert res_done["type"] == "abort"
         assert res_done["reason"] == "reauth_successful"
         assert mock_config_entry.data[CONF_AUTH_MODE] == AUTH_MODE_NATIVE
