@@ -2,7 +2,7 @@
 > # ⚠️ DEPRECATED — Merged into [FaserF/ha-finance-hub](https://github.com/FaserF/ha-finance-hub)
 >
 > This standalone integration has been consolidated into **[FaserF/ha-finance-hub](https://github.com/FaserF/ha-finance-hub)** (`finance_hub` / **Finance & Banking Hub**).
-> Existing entries are **automatically migrated** on startup when `ha-finance-hub` is installed. Please install `FaserF/ha-finance-hub` via HACS and do not open new issues here.
+> Existing entries are **automatically migrated** on startup when `ha-finance-hub` is installed. Please install `FaserF/ha-finance-hub` via Home Assistant Marketplace and do not open new issues here.
 
 ---
 
