@@ -58,10 +58,24 @@ class TradeRepublicWSKeeper:
     def update_tokens(
         self, session_token: str, refresh_token: str | None = None
     ) -> None:
-        """Update in-memory tokens without restarting the keeper."""
+        """Update in-memory tokens and persist to HA Storage."""
         self._token = session_token
         if refresh_token is not None:
             self._refresh_token = refresh_token
+        if self._token_store is not None:
+            self._hass.async_create_task(self.async_save_tokens())
+
+    async def async_save_tokens(self) -> None:
+        """Persist current tokens to HA Storage immediately."""
+        if self._token_store is None:
+            return
+        with contextlib.suppress(Exception):
+            await self._token_store.async_save(
+                {
+                    CONF_SESSION_TOKEN: self._token,
+                    CONF_REFRESH_TOKEN: self._refresh_token,
+                }
+            )
 
     def start(self) -> None:
         """Start background keep-alive/rotation loop if not already running."""
