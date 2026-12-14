@@ -7,10 +7,16 @@ WARNING: Under no circumstances should buy, sell, or order execution methods be 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import hashlib
 import json
 import logging
+import os
+import platform
+import socket
 import ssl
+from datetime import datetime
 from typing import Any
 
 import websockets
@@ -903,13 +909,54 @@ class AddonClient:
         return None, None, False
 
 
-TR_AUTH_LOGIN_URL = "https://api.traderepublic.com/api/v1/auth/web/login"
+TR_AUTH_LOGIN_URL = "https://api.traderepublic.com/api/v2/auth/web/login"
+_TR_USER_AGENT = (
+    os.environ.get("TR_USER_AGENT")
+    or "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+)
+_TR_APP_VERSION = os.environ.get("TR_APP_VERSION") or "2.2631.13"
+_TR_PLATFORM = os.environ.get("TR_PLATFORM") or "web-pro"
 _TR_WEB_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    "User-Agent": _TR_USER_AGENT,
     "Origin": "https://app.traderepublic.com",
     "Referer": "https://app.traderepublic.com/",
     "Content-Type": "application/json",
 }
+
+
+def _build_tr_web_headers() -> dict[str, str]:
+    """Build v2 web login headers required by Trade Republic."""
+    seed = "|".join([socket.gethostname(), platform.machine(), platform.system()])
+    stable_id = hashlib.sha512(seed.encode()).hexdigest()
+    offset = datetime.now().astimezone().utcoffset()
+    device = {
+        "stableDeviceId": stable_id,
+        "browser": "Chrome",
+        "browserVersion": "146.0.0.0",
+        "os": platform.system() or "Linux",
+        "osVersion": platform.release() or "6.12.0",
+        "timezone": "Europe/Berlin",
+        "timezoneOffset": -int(offset.total_seconds() // 60) if offset else -60,
+        "screen": "1920x1080x24",
+        "preferredLanguages": ["de-DE"],
+        "numberOfCores": os.cpu_count() or 2,
+    }
+    return {
+        **_TR_WEB_HEADERS,
+        "X-TR-Device-Info": base64.b64encode(json.dumps(device).encode()).decode(),
+        "X-TR-App-Version": _TR_APP_VERSION,
+        "X-Tr-Platform": _TR_PLATFORM,
+        "Accept-Language": "de-DE",
+    }
+
+
+def _extract_error_code(body: Any) -> str | None:
+    if isinstance(body, dict):
+        errors = body.get("errors")
+        if isinstance(errors, list) and errors and isinstance(errors[0], dict):
+            code = errors[0].get("errorCode")
+            return str(code) if code else None
+    return None
 
 
 async def async_web_login_init(
@@ -917,29 +964,71 @@ async def async_web_login_init(
     phone_number: str,
     pin: str,
 ) -> dict[str, Any]:
-    """Initiate native Trade Republic REST 2FA login and return processId."""
+    """Initiate native Trade Republic v2 REST 2FA/push login and return processId."""
     if phone_number.startswith("+4912345"):
-        return {"processId": "demo_process", "countdownInSeconds": 60}
+        return {
+            "processId": "demo_process",
+            "countdownInSeconds": 60,
+            "requiredAction": "AUTHENTICATOR_VERIFICATION",
+        }
+    headers = _build_tr_web_headers()
     async with session.post(
         TR_AUTH_LOGIN_URL,
         json={"phoneNumber": phone_number, "pin": pin},
-        headers=_TR_WEB_HEADERS,
+        headers=headers,
         timeout=20,
     ) as resp:
-        if resp.status == 401:
+        body: Any = None
+        with contextlib.suppress(Exception):
+            body = await resp.json()
+        err_code = _extract_error_code(body)
+        if resp.status == 401 or err_code in (
+            "INVALID_CREDENTIALS",
+            "AUTHENTICATION_ERROR",
+        ):
+            _LOGGER.warning(
+                "Trade Republic v2 login rejected (%s): %s", resp.status, err_code
+            )
             raise InvalidAuthError("Invalid phone number or PIN")
-        if resp.status == 429 or resp.status == 403:
+        if resp.status in (403, 429) or err_code == "TOO_MANY_REQUESTS":
+            _LOGGER.warning(
+                "Trade Republic v2 login rate-limited/rejected (%s): %s",
+                resp.status,
+                body,
+            )
             raise CannotConnectError(
-                f"Trade Republic rejected login ({resp.status}); use cookie fallback if WAF-challenged"
+                f"Trade Republic rejected login ({err_code or resp.status}); wait or use cookie fallback"
             )
         if resp.status >= 400:
-            raise CannotConnectError(f"Login init failed with HTTP {resp.status}")
-        data = await resp.json()
-        if not isinstance(data, dict) or not data.get("processId"):
+            _LOGGER.warning(
+                "Trade Republic v2 login init failed (%s): %s", resp.status, body
+            )
+            raise CannotConnectError(
+                f"Login init failed with HTTP {resp.status}"
+                + (f" ({err_code})" if err_code else "")
+            )
+        if not isinstance(body, dict) or not body.get("processId"):
             raise CannotConnectError(
                 "Missing processId in Trade Republic login response"
             )
-        return data
+        process_id = str(body["processId"])
+        required_action = body.get("requiredAction")
+        if not required_action:
+            with contextlib.suppress(Exception):
+                async with session.get(
+                    f"{TR_AUTH_LOGIN_URL}/processes/{process_id}",
+                    headers=headers,
+                    timeout=15,
+                ) as proc_resp:
+                    if proc_resp.status < 400:
+                        proc_data = await proc_resp.json()
+                        if isinstance(proc_data, dict):
+                            required_action = proc_data.get("requiredAction")
+        return {
+            "processId": process_id,
+            "countdownInSeconds": int(body.get("countdownInSeconds") or 120),
+            "requiredAction": required_action or "DEVICE_CONFIRMATION",
+        }
 
 
 TR_AUTH_SESSION_URL = "https://api.traderepublic.com/api/v1/auth/web/session"
@@ -987,24 +1076,83 @@ def _extract_tokens(resp: Any, body: Any = None) -> dict[str, str]:
 async def async_web_login_verify(
     session: Any,
     process_id: str,
-    code: str,
+    code: str = "",
 ) -> dict[str, str]:
-    """Complete native Trade Republic REST 2FA login and return session + refresh tokens."""
+    """Complete native Trade Republic v2 REST login (authenticator code or app push) and return tokens."""
     if process_id == "demo_process":
         return {"session_token": "demo_token_xyz", "refresh_token": "demo_refresh_xyz"}
-    url = f"{TR_AUTH_LOGIN_URL}/{process_id}/{code.strip()}"
-    async with session.post(url, headers=_TR_WEB_HEADERS, timeout=20) as resp:
-        if resp.status in (400, 401, 403):
-            raise InvalidAuthError("Invalid or expired 2FA code")
-        if resp.status >= 400:
-            raise CannotConnectError(f"2FA verification failed with HTTP {resp.status}")
-        body = None
+    headers = _build_tr_web_headers()
+    clean_code = code.strip()
+    tokens: dict[str, str] = {}
+    if clean_code:
+        verify_url = (
+            f"{TR_AUTH_LOGIN_URL}/processes/{process_id}/authenticator-verification"
+        )
+        async with session.post(
+            verify_url,
+            json={"code": clean_code},
+            headers=headers,
+            timeout=20,
+        ) as vresp:
+            vbody: Any = None
+            with contextlib.suppress(Exception):
+                vbody = await vresp.json()
+            if vresp.status in (400, 401, 403):
+                _LOGGER.warning(
+                    "Trade Republic v2 authenticator verify rejected (%s): %s",
+                    vresp.status,
+                    vbody,
+                )
+                raise InvalidAuthError("Invalid or expired 2FA code")
+            if vresp.status >= 400:
+                raise CannotConnectError(
+                    f"2FA verification failed with HTTP {vresp.status}"
+                )
+            tokens.update(_extract_tokens(vresp, vbody))
+
+    proc_url = f"{TR_AUTH_LOGIN_URL}/processes/{process_id}"
+    async with session.get(proc_url, headers=headers, timeout=20) as resp:
+        body: Any = None
         with contextlib.suppress(Exception):
             body = await resp.json()
-        tokens = _extract_tokens(resp, body)
-        if "session_token" not in tokens:
-            raise InvalidAuthError("No session token returned by Trade Republic")
-        return tokens
+        if resp.status in (400, 401, 403, 404, 410):
+            err_code = _extract_error_code(body)
+            _LOGGER.warning(
+                "Trade Republic v2 login process check rejected (%s): %s",
+                resp.status,
+                err_code or body,
+            )
+            raise InvalidAuthError(
+                f"Login process rejected or expired ({err_code or resp.status})"
+            )
+        if resp.status >= 400:
+            raise CannotConnectError(
+                f"Login process check failed with HTTP {resp.status}"
+            )
+        status = str(body.get("status") or "").upper() if isinstance(body, dict) else ""
+        if status == "PENDING":
+            raise OTPRequiredError("Login not yet confirmed in Trade Republic app")
+        if status and status not in ("CONFIRMED", "COMPLETED"):
+            raise InvalidAuthError(f"Unexpected Trade Republic login status: {status}")
+        tokens.update(_extract_tokens(resp, body))
+
+    if "session_token" not in tokens and hasattr(session, "cookie_jar"):
+        with contextlib.suppress(Exception):
+            from yarl import URL
+
+            jar_cookies = session.cookie_jar.filter_cookies(
+                URL("https://api.traderepublic.com")
+            )
+            for cname in ("tr_session", "sessionToken", "tr_session_id"):
+                if cname in jar_cookies and jar_cookies[cname].value:
+                    tokens["session_token"] = str(jar_cookies[cname].value)
+                    break
+            if "refresh_token" not in tokens and "tr_refresh" in jar_cookies:
+                tokens["refresh_token"] = str(jar_cookies["tr_refresh"].value)
+
+    if "session_token" not in tokens:
+        raise InvalidAuthError("No session token returned by Trade Republic")
+    return tokens
 
 
 async def async_refresh_session(
@@ -1012,7 +1160,7 @@ async def async_refresh_session(
     session_token: str | None,
     refresh_token: str,
 ) -> dict[str, str]:
-    """Rotate tr_session using long-lived tr_refresh cookie via POST /auth/web/session."""
+    """Rotate tr_session using tr_refresh cookie via GET /api/v1/auth/web/session."""
     if not refresh_token:
         raise InvalidAuthError("No refresh token available")
     if refresh_token == "demo_refresh_xyz":
@@ -1020,8 +1168,8 @@ async def async_refresh_session(
     cookies = f"tr_refresh={refresh_token}"
     if session_token:
         cookies = f"tr_session={session_token}; {cookies}"
-    headers = {**_TR_WEB_HEADERS, "Cookie": cookies}
-    async with session.post(TR_AUTH_SESSION_URL, headers=headers, timeout=20) as resp:
+    headers = {**_build_tr_web_headers(), "Cookie": cookies}
+    async with session.get(TR_AUTH_SESSION_URL, headers=headers, timeout=20) as resp:
         if resp.status in (401, 403):
             raise InvalidAuthError(f"Refresh token expired or rejected ({resp.status})")
         if resp.status >= 400:

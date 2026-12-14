@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import async_web_login_init, async_web_login_verify
+from .api import (
+    CannotConnectError,
+    InvalidAuthError,
+    OTPRequiredError,
+    async_web_login_init,
+    async_web_login_verify,
+)
+
+_LOGGER = logging.getLogger(__name__)
 from .const import (
     AUTH_MODE_NATIVE,
     CONF_ADDON_MIGRATED,
@@ -91,13 +100,25 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
         msg: dict[str, Any],
     ) -> None:
         session = async_get_clientsession(hass)
-        res = await async_web_login_init(session, msg["phone_number"], msg["pin"])
-        connection.send_result(msg["id"], {"process_id": res["processId"]})
+        try:
+            res = await async_web_login_init(session, msg["phone_number"], msg["pin"])
+        except (InvalidAuthError, CannotConnectError) as exc:
+            _LOGGER.warning("TR panel login_init failed: %s", exc)
+            connection.send_error(msg["id"], "login_failed", str(exc))
+            return
+        connection.send_result(
+            msg["id"],
+            {
+                "process_id": res["processId"],
+                "required_action": res.get("requiredAction", "DEVICE_CONFIRMATION"),
+                "countdown_in_seconds": res.get("countdownInSeconds", 120),
+            },
+        )
 
     login_verify_schema: dict[Any, Any] = {
         "type": "traderepublic/login_verify",
         vol.Required("process_id"): str,
-        vol.Required("code"): str,
+        vol.Optional("code", default=""): str,
         vol.Optional("phone_number"): str,
         vol.Optional("pin"): str,
     }
@@ -115,7 +136,14 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
             connection.send_error(msg["id"], "not_ready", "Trade Republic not loaded")
             return
         session = async_get_clientsession(hass)
-        tokens = await async_web_login_verify(session, msg["process_id"], msg["code"])
+        try:
+            tokens = await async_web_login_verify(
+                session, msg["process_id"], msg.get("code", "")
+            )
+        except (OTPRequiredError, InvalidAuthError, CannotConnectError) as exc:
+            _LOGGER.warning("TR panel login_verify failed: %s", exc)
+            connection.send_error(msg["id"], "verify_failed", str(exc))
+            return
         new_data = {
             **coord.config_entry.data,
             CONF_AUTH_MODE: AUTH_MODE_NATIVE,

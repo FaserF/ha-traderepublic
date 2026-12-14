@@ -75,7 +75,7 @@ export class TradeRepublicPanel extends LitElement {
   }
 
   private async _verify2FA(): Promise<void> {
-    if (!this.hass || !this._processId || !this._code) return;
+    if (!this.hass || !this._processId) return;
     this._busy = true;
     this._error = "";
     try {
@@ -137,7 +137,7 @@ export class TradeRepublicPanel extends LitElement {
           <strong>Native 2FA Login (No Add-on Required)</strong>
           ${!this._processId
             ? html`<div class="row"><input placeholder="+49..." .value=${this._phone} @input=${(e: Event) => (this._phone = (e.target as HTMLInputElement).value)} /><input type="password" placeholder="4-digit PIN" .value=${this._pin} @input=${(e: Event) => (this._pin = (e.target as HTMLInputElement).value)} /><button @click=${this._init2FA} ?disabled=${this._busy}>Send 2FA Code</button></div>`
-            : html`<div class="row"><input placeholder="4-digit App 2FA Code" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} /><button @click=${this._verify2FA} ?disabled=${this._busy}>Verify Code</button></div>`}
+            : html`<div class="row"><input placeholder="Optional Authenticator Code (leave empty for App Push)" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} /><button @click=${this._verify2FA} ?disabled=${this._busy}>Confirm App Push / Verify</button></div>`}
         </div>
         <div class="card">
           <strong>Manual tr_session Cookie Fallback (If WAF-Challenged)</strong>

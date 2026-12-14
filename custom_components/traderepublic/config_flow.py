@@ -909,9 +909,11 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                     except OTPRequiredError:
                         keep_client_open = True
                         return await self.async_step_mfa()
-                    except CannotConnectError:
+                    except CannotConnectError as exc:
+                        _LOGGER.warning("Native reauth init connection error: %s", exc)
                         errors["base"] = "cannot_connect"
-                    except InvalidAuthError:
+                    except InvalidAuthError as exc:
+                        _LOGGER.warning("Native reauth init auth error: %s", exc)
                         errors["base"] = "invalid_auth"
                     except Exception as exc:  # noqa: BLE001
                         _LOGGER.error("Unexpected error during login step 1: %s", exc)
@@ -989,7 +991,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            code = user_input["code"]
+            code = str(user_input.get("code") or "").strip()
             if self._rest_process_id:
                 try:
                     tokens = await async_web_login_verify(
@@ -1078,7 +1080,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
 
         return self.async_show_form(
             step_id="mfa",
-            data_schema=vol.Schema({vol.Required("code"): str}),
+            data_schema=vol.Schema({vol.Optional("code", default=""): str}),
             errors=errors,
         )
 

@@ -58,7 +58,7 @@
       },
       "mfa": {
         "title": "Zwei-Faktor-Authentifizierung",
-        "description": "Bitte gib den Verifizierungscode ein, der an dein Smartphone gesendet wurde.",
+        "description": "Bestätige die Anmeldeanfrage in deiner Trade Republic Smartphone-App (lasse das Code-Feld leer und klicke auf Absenden) oder gib den Bestätigungscode ein, falls angefordert.",
         "data": {
           "code": "Verifizierungscode"
         }
