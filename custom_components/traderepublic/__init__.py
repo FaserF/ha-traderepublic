@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AddonClient
@@ -20,6 +21,8 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import TradeRepublicDataUpdateCoordinator
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
@@ -35,6 +38,21 @@ SERVICE_GET_TRANSACTIONS_SCHEMA = vol.Schema(
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Trade Republic from a config entry."""
+    _LOGGER.error(
+        "CRITICAL: Integration '%s' is DEPRECATED and no longer maintained. "
+        "Please migrate to https://github.com/FaserF/ha-finance-hub and remove this integration.",
+        DOMAIN,
+    )
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        f"deprecated_integration_{entry.entry_id}",
+        is_fixable=False,
+        is_persistent=True,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="deprecated_integration",
+        learn_more_url="https://github.com/FaserF/ha-finance-hub",
+    )
     coordinator = TradeRepublicDataUpdateCoordinator(hass, entry)
 
     # Load cache (anti-ban restart resistance)
