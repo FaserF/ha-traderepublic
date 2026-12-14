@@ -167,7 +167,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when options are updated."""
+    """Reload the entry when options are updated (skip background token rotations)."""
+    ignore_set = hass.data.get(DOMAIN, {}).get("_ignore_next_reload")
+    if isinstance(ignore_set, set) and entry.entry_id in ignore_set:
+        ignore_set.discard(entry.entry_id)
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

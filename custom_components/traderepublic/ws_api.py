@@ -155,7 +155,16 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
             new_data[CONF_PHONE_NUMBER] = msg["phone_number"]
         if msg.get("pin"):
             new_data[CONF_PIN] = msg["pin"]
+        hass.data.setdefault(DOMAIN, {}).setdefault("_ignore_next_reload", set()).add(
+            coord.config_entry.entry_id
+        )
         hass.config_entries.async_update_entry(coord.config_entry, data=new_data)
+        keeper = hass.data.get(DOMAIN, {}).get(f"{coord.config_entry.entry_id}_keeper")
+        if keeper is not None:
+            keeper.update_tokens(
+                new_data[CONF_SESSION_TOKEN],
+                new_data.get(CONF_REFRESH_TOKEN),
+            )
         await coord.async_request_refresh()
         connection.send_result(msg["id"], {"ok": True})
 
@@ -186,7 +195,16 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
         }
         if rtok:
             new_data[CONF_REFRESH_TOKEN] = rtok
+        hass.data.setdefault(DOMAIN, {}).setdefault("_ignore_next_reload", set()).add(
+            coord.config_entry.entry_id
+        )
         hass.config_entries.async_update_entry(coord.config_entry, data=new_data)
+        keeper = hass.data.get(DOMAIN, {}).get(f"{coord.config_entry.entry_id}_keeper")
+        if keeper is not None:
+            keeper.update_tokens(
+                new_data[CONF_SESSION_TOKEN],
+                new_data.get(CONF_REFRESH_TOKEN),
+            )
         await coord.async_request_refresh()
         connection.send_result(msg["id"], {"ok": True})
 

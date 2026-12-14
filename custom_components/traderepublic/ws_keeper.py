@@ -47,7 +47,16 @@ class TradeRepublicWSKeeper:
         self._refresh_token = refresh_token
         self._interval = max(120, min(interval_seconds, 220))
         self._task: asyncio.Task[None] | None = None
+        self._rotate_lock = asyncio.Lock()
         self.last_ok: bool = False
+
+    def update_tokens(
+        self, session_token: str, refresh_token: str | None = None
+    ) -> None:
+        """Update in-memory tokens without restarting the keeper."""
+        self._token = session_token
+        if refresh_token is not None:
+            self._refresh_token = refresh_token
 
     def start(self) -> None:
         """Start background keep-alive/rotation loop if not already running."""
@@ -68,19 +77,27 @@ class TradeRepublicWSKeeper:
         """Rotate tr_session via tr_refresh and persist into ConfigEntry."""
         if not self._refresh_token:
             return False
-        session = async_get_clientsession(self._hass)
-        tokens = await async_refresh_session(session, self._token, self._refresh_token)
-        self._token = tokens["session_token"]
-        if tokens.get("refresh_token"):
-            self._refresh_token = tokens["refresh_token"]
-        if self._entry is not None:
-            new_data = {
-                **self._entry.data,
-                CONF_SESSION_TOKEN: self._token,
-                CONF_REFRESH_TOKEN: self._refresh_token,
-            }
-            self._hass.config_entries.async_update_entry(self._entry, data=new_data)
-        return True
+        async with self._rotate_lock:
+            session = async_get_clientsession(self._hass)
+            tokens = await async_refresh_session(
+                session, self._token, self._refresh_token
+            )
+            self._token = tokens["session_token"]
+            if tokens.get("refresh_token"):
+                self._refresh_token = tokens["refresh_token"]
+            if self._entry is not None:
+                from .const import DOMAIN
+
+                self._hass.data.setdefault(DOMAIN, {}).setdefault(
+                    "_ignore_next_reload", set()
+                ).add(self._entry.entry_id)
+                new_data = {
+                    **self._entry.data,
+                    CONF_SESSION_TOKEN: self._token,
+                    CONF_REFRESH_TOKEN: self._refresh_token,
+                }
+                self._hass.config_entries.async_update_entry(self._entry, data=new_data)
+            return True
 
     async def _run(self) -> None:
         # Immediately rotate on startup if tr_session expired while HA was down

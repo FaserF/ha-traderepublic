@@ -12,6 +12,7 @@ Enforces:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import random
@@ -424,6 +425,12 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
             else:
                 self._force_update = False
 
+            keeper = domain_data.get(f"{self.config_entry.entry_id}_keeper")
+            if keeper is not None and is_jwt_expired(session_token, leeway_seconds=60):
+                with contextlib.suppress(Exception):
+                    if await keeper.async_rotate_now():
+                        session_token = self.config_entry.data.get(CONF_SESSION_TOKEN)
+
             pin = self.config_entry.data.get(CONF_PIN, "")
             client = TradeRepublicAPIClient(
                 self.phone_number,
@@ -436,6 +443,9 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                 # Save updated session token if a new token was issued
                 if client.session_token and client.session_token != session_token:
                     _LOGGER.info("Updating config entry with new session token")
+                    domain_data.setdefault("_ignore_next_reload", set()).add(
+                        self.config_entry.entry_id
+                    )
                     self.hass.config_entries.async_update_entry(
                         self.config_entry,
                         data={
