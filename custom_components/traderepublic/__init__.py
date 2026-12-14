@@ -30,32 +30,62 @@ _MARKETPLACE_CHECKED_KEY = f"{DOMAIN}_marketplace_checked"
 async def async_ensure_marketplace_repo(
     hass: HomeAssistant, repo_full_name: str = "FaserF/ha-finance-hub"
 ) -> bool:
-    """Ensure the successor repository is registered in Home Assistant Marketplace (fka HACS)."""
+    """Register and auto-install the successor repo in HA Marketplace (triggers restart_required)."""
     for domain in ("marketplace", "hacs"):
         manager = hass.data.get(domain)
         if manager is None:
             continue
+        target_repo = None
         repos = getattr(manager, "repositories", None)
-        if isinstance(repos, dict):
-            for repo_obj in repos.values():
-                full_name = (
-                    getattr(getattr(repo_obj, "data", None), "full_name", "") or ""
-                )
-                if full_name.lower() == repo_full_name.lower():
-                    return True
-        register_fn = getattr(manager, "async_register_repository", None)
-        if callable(register_fn):
-            try:
-                await register_fn(repo_full_name, "integration")
-                return True
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.debug(
-                    "Could not register %s in %s: %s",
-                    repo_full_name,
-                    domain,
-                    err,
-                )
+        repo_iter = (
+            list(repos.values())
+            if isinstance(repos, dict)
+            else list(getattr(repos, "list_all", []) or [])
+        )
+        for repo_obj in repo_iter:
+            full_name = getattr(getattr(repo_obj, "data", None), "full_name", "") or ""
+            if full_name.lower() == repo_full_name.lower():
+                target_repo = repo_obj
+                break
+        if target_repo is None:
+            register_fn = getattr(manager, "async_register_repository", None)
+            if callable(register_fn):
+                try:
+                    await register_fn(repo_full_name, "integration")
+                    repos = getattr(manager, "repositories", None)
+                    repo_iter = (
+                        list(repos.values())
+                        if isinstance(repos, dict)
+                        else list(getattr(repos, "list_all", []) or [])
+                    )
+                    for repo_obj in repo_iter:
+                        full_name = (
+                            getattr(getattr(repo_obj, "data", None), "full_name", "")
+                            or ""
+                        )
+                        if full_name.lower() == repo_full_name.lower():
+                            target_repo = repo_obj
+                            break
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug(
+                        "Could not register %s in %s: %s",
+                        repo_full_name,
+                        domain,
+                        err,
+                    )
+        if target_repo is not None:
+            if not getattr(getattr(target_repo, "data", None), "installed", False):
+                install_fn = getattr(target_repo, "async_install", None)
+                if callable(install_fn):
+                    try:
+                        await install_fn()
+                    except Exception as err:  # noqa: BLE001
+                        _LOGGER.debug(
+                            "Could not auto-install %s: %s", repo_full_name, err
+                        )
+            return True
     return False
+
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
