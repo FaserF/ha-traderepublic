@@ -66,10 +66,28 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
         data = coord.data or {}
         entry = coord.config_entry
         keeper = hass.data.get(DOMAIN, {}).get(f"{entry.entry_id}_keeper")
+
+        def _jwt_ttl(tok: str | None) -> int | None:
+            if not tok or tok.count(".") < 2:
+                return None
+            try:
+                import base64
+                import json as _json
+                import time as _time
+
+                p = tok.split(".")[1]
+                p += "=" * (-len(p) % 4)
+                exp = _json.loads(base64.urlsafe_b64decode(p)).get("exp")
+                return max(0, int(exp) - int(_time.time())) if exp else None
+            except Exception:  # noqa: BLE001
+                return None
+
         connection.send_result(
             msg["id"],
             {
-                "portfolio_value": float(data.get("portfolio_value") or 0),
+                "portfolio_value": float(
+                    data.get("net_value") or data.get("portfolio_value") or 0
+                ),
                 "available_cash": float(data.get("available_cash") or 0),
                 "invested_capital": float(data.get("invested_capital") or 0),
                 "total_profit": float(data.get("total_profit") or 0),
@@ -78,9 +96,13 @@ def async_setup_ws_api(hass: HomeAssistant) -> None:
                 "exemption_used": float(data.get("exemption_used") or 0),
                 "savings_plans_count": int(data.get("savings_plans_count") or 0),
                 "positions": list(data.get("positions") or [])[:30],
+                "last_success": data.get("last_success"),
                 "auth_mode": entry.data.get(CONF_AUTH_MODE, AUTH_MODE_NATIVE),
                 "addon_migrated": bool(entry.data.get(CONF_ADDON_MIGRATED, False)),
                 "has_session": bool(entry.data.get(CONF_SESSION_TOKEN)),
+                "has_refresh": bool(entry.data.get(CONF_REFRESH_TOKEN)),
+                "session_ttl": _jwt_ttl(entry.data.get(CONF_SESSION_TOKEN)),
+                "refresh_ttl": _jwt_ttl(entry.data.get(CONF_REFRESH_TOKEN)),
                 "keep_alive_ok": bool(getattr(keeper, "last_ok", False)),
             },
         )
