@@ -89,6 +89,15 @@
       "reauth_ingress": {
         "title": "Trade Republic Add-on Web UI",
         "description": "Open the Trade Republic Add-on Web UI using the link below, log in there, then return here and click Submit.\n\n👉 [Open Trade Republic Add-on Web UI]({ingress_url})"
+      },
+      "reauth_confirm_native": {
+        "title": "Re-authenticate Trade Republic",
+        "description": "Your session has expired.\n\nSign in natively with your Trade Republic PIN (2FA push/SMS) so your session refreshes automatically across Home Assistant restarts, or paste a `tr_session` token manually.",
+        "data": {
+          "phone_number": "Phone Number (e.g. +491701234567)",
+          "pin": "PIN (4-6 digits, for native 2FA)",
+          "session_token": "Session Token (optional manual fallback)"
+        }
       }
     },
     "error": {

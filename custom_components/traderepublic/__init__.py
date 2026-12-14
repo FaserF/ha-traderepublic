@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AddonClient
@@ -53,6 +54,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Trade Republic from a config entry."""
     async_setup_ws_api(hass)
+    ir.async_delete_issue(hass, DOMAIN, f"reauth_required_{entry.entry_id}")
     await async_migrate_from_addon(hass, entry)
     coordinator = TradeRepublicDataUpdateCoordinator(hass, entry)
 
