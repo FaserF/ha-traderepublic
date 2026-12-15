@@ -9,7 +9,8 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
-from homeassistant.helpers import config_validation as cv, issue_registry as ir
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AddonClient
@@ -23,6 +24,68 @@ from .const import (
 from .coordinator import TradeRepublicDataUpdateCoordinator
 
 _LOGGER = logging.getLogger(__name__)
+_MARKETPLACE_CHECKED_KEY = f"{DOMAIN}_marketplace_checked"
+
+
+async def async_ensure_marketplace_repo(
+    hass: HomeAssistant, repo_full_name: str = "FaserF/ha-finance-hub"
+) -> bool:
+    """Register and auto-install the successor repo in HA Marketplace (triggers restart_required)."""
+    for domain in ("marketplace", "hacs"):
+        manager = hass.data.get(domain)
+        if manager is None:
+            continue
+        target_repo = None
+        repos = getattr(manager, "repositories", None)
+        repo_iter = (
+            list(repos.values())
+            if isinstance(repos, dict)
+            else list(getattr(repos, "list_all", []) or [])
+        )
+        for repo_obj in repo_iter:
+            full_name = getattr(getattr(repo_obj, "data", None), "full_name", "") or ""
+            if full_name.lower() == repo_full_name.lower():
+                target_repo = repo_obj
+                break
+        if target_repo is None:
+            register_fn = getattr(manager, "async_register_repository", None)
+            if callable(register_fn):
+                try:
+                    await register_fn(repo_full_name, "integration")
+                    repos = getattr(manager, "repositories", None)
+                    repo_iter = (
+                        list(repos.values())
+                        if isinstance(repos, dict)
+                        else list(getattr(repos, "list_all", []) or [])
+                    )
+                    for repo_obj in repo_iter:
+                        full_name = (
+                            getattr(getattr(repo_obj, "data", None), "full_name", "")
+                            or ""
+                        )
+                        if full_name.lower() == repo_full_name.lower():
+                            target_repo = repo_obj
+                            break
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug(
+                        "Could not register %s in %s: %s",
+                        repo_full_name,
+                        domain,
+                        err,
+                    )
+        if target_repo is not None:
+            if not getattr(getattr(target_repo, "data", None), "installed", False):
+                install_fn = getattr(target_repo, "async_install", None)
+                if callable(install_fn):
+                    try:
+                        await install_fn()
+                    except Exception as err:  # noqa: BLE001
+                        _LOGGER.debug(
+                            "Could not auto-install %s: %s", repo_full_name, err
+                        )
+            return True
+    return False
+
 
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
@@ -53,6 +116,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         translation_key="deprecated_integration",
         learn_more_url="https://github.com/FaserF/ha-finance-hub",
     )
+    if not hass.data.get(_MARKETPLACE_CHECKED_KEY):
+        hass.data[_MARKETPLACE_CHECKED_KEY] = True
+        hass.async_create_task(async_ensure_marketplace_repo(hass))
     coordinator = TradeRepublicDataUpdateCoordinator(hass, entry)
 
     # Load cache (anti-ban restart resistance)

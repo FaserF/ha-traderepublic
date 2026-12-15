@@ -12,6 +12,7 @@ Enforces:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import random
@@ -26,7 +27,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import AddonClient, InvalidAuthError, TradeRepublicAPIClient
+from .api import (
+    AddonClient,
+    InvalidAuthError,
+    TradeRepublicAPIClient,
+    async_refresh_session,
+    is_jwt_expired,
+)
 from .const import (
     AUTH_MODE_ADDON,
     CONF_ADDON_HOST,
@@ -35,6 +42,7 @@ from .const import (
     CONF_INTEREST_RATE,
     CONF_PHONE_NUMBER,
     CONF_PIN,
+    CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     CONF_SESSION_TOKEN,
     DEFAULT_ADDON_HOST,
@@ -98,10 +106,11 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
             interval_seconds = max(15, configured_interval)
         else:
             # Direct API mode: enforce strict anti-ban intervals (min 10m, default 15m)
-            interval_seconds = max(
-                MIN_SCAN_INTERVAL,
+            configured = entry.options.get(
+                CONF_SCAN_INTERVAL,
                 config.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
             )
+            interval_seconds = max(MIN_SCAN_INTERVAL, int(configured))
 
         super().__init__(
             hass,
@@ -381,6 +390,24 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                 "All TR traffic must go through the Add-on."
             )
 
+        # Rapid-restart anti-ban guard: reuse persisted cache if last live fetch was < 2m ago
+        if (
+            not self._force_update
+            and not self._has_fetched_live
+            and self._last_success is not None
+            and self.data
+            and (dt_util.now() - self._last_success) < timedelta(minutes=2)
+            and (
+                self.data.get("net_value", 0.0) > 0.0
+                or self.data.get("available_cash", 0.0) > 0.0
+            )
+        ):
+            _LOGGER.debug(
+                "Using cached Trade Republic data on rapid restart (last success: %s)",
+                self._last_success,
+            )
+            return self.data
+
         # Restart resistance (only if update is not forced and we already completed a live fetch in this lifecycle)
         if (
             not self._force_update
@@ -417,6 +444,12 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
             else:
                 self._force_update = False
 
+            keeper = domain_data.get(f"{self.config_entry.entry_id}_keeper")
+            if keeper is not None and is_jwt_expired(session_token, leeway_seconds=60):
+                with contextlib.suppress(Exception):
+                    if await keeper.async_rotate_now():
+                        session_token = self.config_entry.data.get(CONF_SESSION_TOKEN)
+
             pin = self.config_entry.data.get(CONF_PIN, "")
             client = TradeRepublicAPIClient(
                 self.phone_number,
@@ -429,6 +462,9 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                 # Save updated session token if a new token was issued
                 if client.session_token and client.session_token != session_token:
                     _LOGGER.info("Updating config entry with new session token")
+                    domain_data.setdefault("_ignore_next_reload", set()).add(
+                        self.config_entry.entry_id
+                    )
                     self.hass.config_entries.async_update_entry(
                         self.config_entry,
                         data={
@@ -458,24 +494,6 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
                     "Trade Republic authentication failed (%s). Re-authentication required.",
                     err,
                 )
-                try:
-                    from homeassistant.helpers import issue_registry as ir
-
-                    _async_create_issue(
-                        self.hass,
-                        DOMAIN,
-                        f"reauth_required_{self.config_entry.entry_id}",
-                        config_entry_id=self.config_entry.entry_id
-                        if self.config_entry
-                        else None,
-                        is_fixable=True,
-                        is_persistent=True,
-                        severity=ir.IssueSeverity.ERROR,
-                        translation_key="reauth_required",
-                    )
-                except Exception as issue_err:  # noqa: BLE001
-                    _LOGGER.debug("Could not create repair issue: %s", issue_err)
-
                 self.config_entry.async_start_reauth(self.hass)
                 raise ConfigEntryAuthFailed(
                     "Trade Republic authentication failed. Please re-authenticate."
@@ -506,7 +524,26 @@ class TradeRepublicDataUpdateCoordinator(DataUpdateCoordinator):
     async def _fetch_client_data(
         self, client: TradeRepublicAPIClient, pin: str
     ) -> dict[str, Any]:
-        """Connect and fetch portfolio data using client."""
+        """Connect and fetch portfolio data using client, rotating expired JWT if refresh_token exists."""
+        refresh_tok = str(self.config_entry.data.get(CONF_REFRESH_TOKEN, ""))
+        if refresh_tok and is_jwt_expired(client.session_token, leeway_seconds=60):
+            try:
+                tokens = await async_refresh_session(
+                    async_get_clientsession(self.hass),
+                    client.session_token,
+                    refresh_tok,
+                )
+                client.session_token = tokens["session_token"]
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry,
+                    data={
+                        **self.config_entry.data,
+                        CONF_SESSION_TOKEN: tokens["session_token"],
+                        CONF_REFRESH_TOKEN: tokens.get("refresh_token") or refresh_tok,
+                    },
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Pre-fetch tr_refresh rotation failed: %s", err)
         async with asyncio.timeout(60):
             await client.connect()
             if not client.session_token and pin:

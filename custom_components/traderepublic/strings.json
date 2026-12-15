@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to Trade Republic",
-        "description": "Choose your authentication method.\n\n{addon_detection_info}",
+        "description": "Choose your authentication method.\n\n{addon_detection_info}\n\n*Looking for multi-bank support (ING, DKB, Revolut, N26) or a unified Wealth Hub? See FaserF/ha-fints.*",
         "data": {
           "auth_mode": "Connection Method"
         }
@@ -17,7 +17,6 @@
           "session_token": "Session Token (Optional, copied from browser)"
         }
       },
-
       "addon": {
         "title": "Trade Republic Home Assistant Add-on",
         "description": "Connect via the Trade Republic Home Assistant Add-on to keep sessions alive automatically. Please ensure the Trade Republic Add-on is installed, running and accessible (default container host: edfe50eb_traderepublic / 127.0.0.1, port 8095).",
@@ -30,7 +29,6 @@
         "title": "Trade Republic Add-on Found",
         "description": "An active Trade Republic Home Assistant Add-on was found ({host}). Would you like to connect to it to automatically manage your session?"
       },
-
       "addon_scan": {
         "title": "Trade Republic Login",
         "description": "Enter your phone number & PIN below (Recommended — sends a 1-tap push notification to your Trade Republic app).\n\nAlternatively, leave PIN empty and click Submit to use QR code login.",
@@ -58,10 +56,9 @@
           "code": "4-digit Push Code (Optional)"
         }
       },
-
       "mfa": {
-        "title": "Two-Factor Authentication",
-        "description": "Please enter the verification code sent to your smartphone.",
+        "title": "Enter Verification Code",
+        "description": "Please enter the verification code from your Authenticator app or SMS.",
         "data": {
           "code": "Verification code"
         }
@@ -92,8 +89,23 @@
       "reauth_ingress": {
         "title": "Trade Republic Add-on Web UI",
         "description": "Open the Trade Republic Add-on Web UI using the link below, log in there, then return here and click Submit.\n\n👉 [Open Trade Republic Add-on Web UI]({ingress_url})"
+      },
+      "reauth_confirm_native": {
+        "title": "Re-authenticate Trade Republic",
+        "description": "Your session has expired.\n\nSign in natively with your Trade Republic PIN (2FA push/SMS) so your session refreshes automatically across Home Assistant restarts, or paste a `tr_session` token manually.",
+        "data": {
+          "phone_number": "Phone Number (e.g. +491701234567)",
+          "pin": "PIN (4-6 digits, for native 2FA)",
+          "session_token": "Session Token (optional manual fallback)"
+        }
+      },
+      "mfa_push": {
+        "title": "Approve Login in Trade Republic App",
+        "description": "📱 **App approval requested!**\n\n1. Open the **Trade Republic app** on your smartphone.\n2. Tap **Confirm / Approve** on the login prompt.\n3. Return here and click **Submit** (no code needed).\n\n*(If your app shows a verification code instead, enter it below.)*",
+        "data": {
+          "code": "Verification code (optional — leave blank for App Push)"
+        }
       }
-
     },
     "error": {
       "cannot_connect": "Failed to connect to Trade Republic servers.",
@@ -110,7 +122,6 @@
       "qr_not_confirmed": "The QR code has not yet been approved in your Trade Republic smartphone app or has expired. Please re-scan the QR code and click Submit.",
       "unknown": "An unexpected error occurred"
     },
-
     "abort": {
       "already_configured": "This account is already configured.",
       "reauth_successful": "Reauthentication was successful"
@@ -133,9 +144,20 @@
     "reauth_required": {
       "title": "Trade Republic Re-authentication Required",
       "description": "Your Trade Republic session has expired. Please re-authenticate your integration."
+    },
+    "addon_migrated_to_native": {
+      "title": "Trade Republic migrated to native mode",
+      "description": "Your session token was automatically migrated from the legacy add-on, verified over native WebSocket, and the old add-on was stopped. You may now uninstall the legacy add-on."
+    },
+    "addon_migration_reauth": {
+      "title": "Trade Republic native migration requires sign-in",
+      "description": "Automatic migration from the legacy add-on could not verify a session. Open the Trade Republic sidebar panel to sign in natively via 2FA or cookie."
+    },
+    "deprecated_integration": {
+      "title": "Trade Republic integration is deprecated",
+      "description": "This integration is no longer maintained and has been consolidated into Finance & Banking Hub (FaserF/ha-finance-hub). Your data is migrated automatically — please remove this legacy integration once Finance & Banking Hub is active."
     }
   },
-
   "selector": {
     "auth_mode": {
       "options": {

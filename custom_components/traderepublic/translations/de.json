@@ -17,7 +17,6 @@
           "session_token": "Session Token (Optional, aus dem Browser kopiert)"
         }
       },
-
       "addon": {
         "title": "Trade Republic Home Assistant Add-on",
         "description": "Verbinde über das Trade Republic Home Assistant Add-on für automatische Keep-Alive Sitzungen. Stelle sicher, dass das Trade Republic Add-on gestartet ist (Standard-Container-Host: edfe50eb_traderepublic / 127.0.0.1, Port 8095).",
@@ -30,7 +29,6 @@
         "title": "Trade Republic Add-on gefunden",
         "description": "Ein aktives Trade Republic Home Assistant Add-on wurde unter {host} gefunden. Möchtest du dich damit verbinden, um Sitzungen automatisch zu verwalten?"
       },
-
       "addon_scan": {
         "title": "Trade Republic Anmeldung",
         "description": "Gib unten deine Telefonnummer & PIN ein (Empfohlen — sendet eine 1-Klick-Push-Benachrichtigung an deine Trade Republic App).\n\nAlternativ lasse das PIN-Feld leer und klicke auf Absenden, um den QR-Code-Login zu nutzen.",
@@ -58,12 +56,11 @@
           "code": "4-stelliger Push-Code (Optional)"
         }
       },
-
       "mfa": {
-        "title": "Zwei-Faktor-Authentifizierung",
-        "description": "Bitte gib den Verifizierungscode ein, der an dein Smartphone gesendet wurde.",
+        "title": "Bestätigungscode eingeben",
+        "description": "Bitte gib den Bestätigungscode aus deiner Authenticator-App oder SMS ein.",
         "data": {
-          "code": "Verifizierungscode"
+          "code": "Bestätigungscode"
         }
       },
       "reauth_confirm": {
@@ -92,8 +89,23 @@
       "reauth_ingress": {
         "title": "Trade Republic Add-on Web-Oberfläche",
         "description": "Öffne die Trade Republic Add-on Web-Oberfläche über den Link unten, melde dich dort an und klicke anschließend hier auf Absenden.\n\n👉 [Trade Republic Add-on Web-Oberfläche öffnen]({ingress_url})"
+      },
+      "reauth_confirm_native": {
+        "title": "Trade Republic neu authentifizieren",
+        "description": "Deine Sitzung ist abgelaufen.\n\nMelde dich nativ mit deiner Trade Republic PIN (2FA Push/SMS) an, damit die Sitzung nach Home Assistant-Neustarts automatisch erneuert wird, oder füge manuell ein `tr_session`-Token ein.",
+        "data": {
+          "phone_number": "Telefonnummer (z. B. +491701234567)",
+          "pin": "PIN (4-6 Ziffern, für native 2FA)",
+          "session_token": "Session Token (optionaler manueller Fallback)"
+        }
+      },
+      "mfa_push": {
+        "title": "Anmeldung in der Trade Republic App bestätigen",
+        "description": "📱 **App-Freigabe angefordert!**\n\n1. Öffne die **Trade Republic App** auf deinem Smartphone.\n2. Tippe bei der Anmelde-Anfrage auf **Bestätigen / Freigeben**.\n3. Klicke anschließend hier auf **Absenden** (kein Code nötig).\n\n*(Falls deine App stattdessen einen Zahlencode anzeigt, gib ihn unten ein.)*",
+        "data": {
+          "code": "Bestätigungscode (optional — bei App-Push leer lassen)"
+        }
       }
-
     },
     "error": {
       "cannot_connect": "Verbindung zu den Trade Republic Servern fehlgeschlagen.",
@@ -110,7 +122,6 @@
       "qr_not_confirmed": "Der QR-Code wurde in der Trade Republic Smartphone-App noch nicht bestätigt oder ist abgelaufen. Bitte scanne den Code erneut und klicke auf Absenden.",
       "unknown": "Ein unerwarteter Fehler ist aufgetreten"
     },
-
     "abort": {
       "already_configured": "Dieses Konto ist bereits konfiguriert.",
       "reauth_successful": "Reauthentifizierung war erfolgreich"
@@ -133,9 +144,20 @@
     "reauth_required": {
       "title": "Trade Republic Reauthentifizierung erforderlich",
       "description": "Deine Trade Republic Sitzung ist abgelaufen. Bitte reauthentifiziere die Integration."
+    },
+    "addon_migrated_to_native": {
+      "title": "Trade Republic erfolgreich nativ migriert",
+      "description": "Dein Session-Token wurde automatisch aus dem alten Add-on uebernommen, nativ per WebSocket verifiziert und das Add-on wurde gestoppt. Du kannst das alte Add-on jetzt deinstallieren."
+    },
+    "addon_migration_reauth": {
+      "title": "Trade Republic native Migration erfordert Anmeldung",
+      "description": "Das alte Add-on konnte nicht automatisch migriert werden. Oeffne das Trade Republic Seitenleisten-Panel, um dich nativ per 2FA oder Cookie anzumelden."
+    },
+    "deprecated_integration": {
+      "title": "Trade Republic-Integration ist veraltet (Deprecated)",
+      "description": "Diese Integration wird nicht mehr weiterentwickelt und wurde in Finance & Banking Hub (FaserF/ha-finance-hub) integriert. Deine Daten werden automatisch migriert — bitte entferne diese alte Integration, sobald Finance & Banking Hub aktiv ist."
     }
   },
-
   "selector": {
     "auth_mode": {
       "options": {

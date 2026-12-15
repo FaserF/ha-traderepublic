@@ -12,6 +12,7 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
 from .api import (
@@ -20,16 +21,20 @@ from .api import (
     InvalidAuthError,
     OTPRequiredError,
     TradeRepublicAPIClient,
+    async_web_login_init,
+    async_web_login_verify,
 )
 from .const import (
     AUTH_MODE_ADDON,
     AUTH_MODE_MANUAL,
+    AUTH_MODE_NATIVE,
     CONF_ADDON_HOST,
     CONF_ADDON_PORT,
     CONF_AUTH_MODE,
     CONF_INTEREST_RATE,
     CONF_PHONE_NUMBER,
     CONF_PIN,
+    CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
     CONF_SESSION_TOKEN,
     DEFAULT_ADDON_HOST,
@@ -65,6 +70,8 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
         self._addon_host: str = DEFAULT_ADDON_HOST
         self._addon_port: int = DEFAULT_ADDON_PORT
         self._addon_2fa_timed_out: bool = False
+        self._rest_process_id: str | None = None
+        self._rest_required_action: str = "DEVICE_CONFIRMATION"
 
     async def _async_finish_addon_auth(
         self, token: str, phone: str, host: str, port: int
@@ -806,7 +813,11 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                         default=AUTH_MODE_ADDON if detected_host else AUTH_MODE_MANUAL,
                     ): selector.SelectSelector(
                         selector.SelectSelectorConfig(
-                            options=[AUTH_MODE_ADDON, AUTH_MODE_MANUAL],
+                            options=[
+                                AUTH_MODE_NATIVE,
+                                AUTH_MODE_MANUAL,
+                                AUTH_MODE_ADDON,
+                            ],
                             mode=selector.SelectSelectorMode.LIST,
                             translation_key="auth_mode",
                         )
@@ -899,9 +910,11 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                     except OTPRequiredError:
                         keep_client_open = True
                         return await self.async_step_mfa()
-                    except CannotConnectError:
+                    except CannotConnectError as exc:
+                        _LOGGER.warning("Native reauth init connection error: %s", exc)
                         errors["base"] = "cannot_connect"
-                    except InvalidAuthError:
+                    except InvalidAuthError as exc:
+                        _LOGGER.warning("Native reauth init auth error: %s", exc)
                         errors["base"] = "invalid_auth"
                     except Exception as exc:  # noqa: BLE001
                         _LOGGER.error("Unexpected error during login step 1: %s", exc)
@@ -979,8 +992,61 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
         errors: dict[str, str] = {}
 
         if user_input is not None:
-            code = user_input["code"]
-            if self._client:
+            code = str(user_input.get("code") or "").strip()
+            if self._rest_process_id:
+                try:
+                    tokens = await async_web_login_verify(
+                        async_get_clientsession(self.hass),
+                        self._rest_process_id,
+                        code,
+                    )
+                    self._rest_process_id = None
+                    session_token = tokens["session_token"]
+                    refresh_token = tokens.get("refresh_token")
+                    if "entry_id" in self.context:
+                        entry = self.hass.config_entries.async_get_entry(
+                            self.context["entry_id"]
+                        )
+                        if entry:
+                            updated_data: dict[str, Any] = {
+                                **entry.data,
+                                CONF_AUTH_MODE: AUTH_MODE_NATIVE,
+                                CONF_SESSION_TOKEN: session_token,
+                            }
+                            if self._phone_number:
+                                updated_data[CONF_PHONE_NUMBER] = self._phone_number
+                            if self._pin:
+                                updated_data[CONF_PIN] = self._pin
+                            if refresh_token:
+                                updated_data[CONF_REFRESH_TOKEN] = refresh_token
+                            self.hass.config_entries.async_update_entry(
+                                entry,
+                                data=updated_data,
+                            )
+                            await self.hass.config_entries.async_reload(entry.entry_id)
+                            return self.async_abort(reason="reauth_successful")
+                    data_out: dict[str, Any] = {
+                        CONF_PHONE_NUMBER: self._phone_number,
+                        CONF_PIN: self._pin or "",
+                        CONF_AUTH_MODE: AUTH_MODE_NATIVE,
+                        CONF_SESSION_TOKEN: session_token,
+                    }
+                    if refresh_token:
+                        data_out[CONF_REFRESH_TOKEN] = refresh_token
+                    return self.async_create_entry(
+                        title=self._phone_number or "Trade Republic",
+                        data=data_out,
+                    )
+                except InvalidAuthError:
+                    errors["base"] = "invalid_code"
+                except CannotConnectError:
+                    errors["base"] = "cannot_connect"
+                except Exception as exc:  # noqa: BLE001
+                    _LOGGER.error(
+                        "Unexpected error during REST MFA verification: %s", exc
+                    )
+                    errors["base"] = "unknown"
+            elif self._client:
                 try:
                     session_token = await self._client.login_step2(code)
                     await self._client.close()
@@ -1013,11 +1079,25 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                     _LOGGER.error("Unexpected error during MFA verification: %s", exc)
                     errors["base"] = "unknown"
 
+        step = (
+            "mfa_push"
+            if (
+                self._rest_process_id
+                and self._rest_required_action != "AUTHENTICATOR_VERIFICATION"
+            )
+            else "mfa"
+        )
         return self.async_show_form(
-            step_id="mfa",
-            data_schema=vol.Schema({vol.Required("code"): str}),
+            step_id=step,
+            data_schema=vol.Schema({vol.Optional("code", default=""): str}),
             errors=errors,
         )
+
+    async def async_step_mfa_push(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle app push-approval step (optional fallback code)."""
+        return await self.async_step_mfa(user_input)
 
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
@@ -1154,6 +1234,9 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
             )
 
         if user_input is not None:
+            phone_input = user_input.get(CONF_PHONE_NUMBER)
+            if isinstance(phone_input, str) and phone_input.strip():
+                self._phone_number = phone_input.strip()
             self._pin = user_input.get(CONF_PIN)
             session_token = user_input.get(CONF_SESSION_TOKEN)
 
@@ -1169,19 +1252,20 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                     if session_token
                     else None
                 )
-                self._client = TradeRepublicAPIClient(
-                    self._phone_number or "", self._pin or "", clean_token
-                )
-                keep_client_open = False
-                try:
-                    await self._client.connect()
-                    if clean_token:
+                if clean_token:
+                    self._client = TradeRepublicAPIClient(
+                        self._phone_number or "", self._pin or "", clean_token
+                    )
+                    try:
+                        await self._client.connect()
                         if await self._client.verify_session():
                             if entry:
                                 updated_data = {
                                     **entry.data,
                                     CONF_SESSION_TOKEN: clean_token,
                                 }
+                                if self._phone_number:
+                                    updated_data[CONF_PHONE_NUMBER] = self._phone_number
                                 if self._pin:
                                     updated_data[CONF_PIN] = self._pin
                                 self.hass.config_entries.async_update_entry(
@@ -1194,36 +1278,60 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                                 return self.async_abort(reason="reauth_successful")
                         else:
                             errors["base"] = "invalid_auth"
-                    else:
-                        if not self._pin:
-                            errors["base"] = "invalid_auth"
-                        else:
-                            await self._client.login_step1()
-                except OTPRequiredError:
-                    keep_client_open = True
-                    return await self.async_step_mfa()
-                except CannotConnectError:
-                    errors["base"] = "cannot_connect"
-                except InvalidAuthError:
+                    except CannotConnectError:
+                        errors["base"] = "cannot_connect"
+                    except InvalidAuthError:
+                        errors["base"] = "invalid_auth"
+                    except Exception as exc:  # noqa: BLE001
+                        _LOGGER.error("Unexpected error during reauth: %s", exc)
+                        errors["base"] = "unknown"
+                    finally:
+                        if self._client:
+                            await self._client.close()
+                            self._client = None
+                elif self._pin:
+                    try:
+                        res = await async_web_login_init(
+                            async_get_clientsession(self.hass),
+                            self._phone_number or "",
+                            self._pin.strip(),
+                        )
+                        self._rest_process_id = str(res["processId"])
+                        self._rest_required_action = str(
+                            res.get("requiredAction") or "DEVICE_CONFIRMATION"
+                        )
+                        if self._rest_required_action == "AUTHENTICATOR_VERIFICATION":
+                            return await self.async_step_mfa()
+                        return await self.async_step_mfa_push()
+                    except CannotConnectError:
+                        errors["base"] = "cannot_connect"
+                    except InvalidAuthError:
+                        errors["base"] = "invalid_auth"
+                    except Exception as exc:  # noqa: BLE001
+                        _LOGGER.error("Unexpected error during native reauth: %s", exc)
+                        errors["base"] = "unknown"
+                else:
                     errors["base"] = "invalid_auth"
-                except Exception as exc:  # noqa: BLE001
-                    _LOGGER.error("Unexpected error during reauth: %s", exc)
-                    errors["base"] = "unknown"
-                finally:
-                    if not keep_client_open and self._client:
-                        await self._client.close()
-                        self._client = None
 
         return self.async_show_form(
-            step_id="reauth_confirm",
+            step_id="reauth_confirm_native",
             data_schema=vol.Schema(
                 {
+                    vol.Optional(
+                        CONF_PHONE_NUMBER, default=self._phone_number or ""
+                    ): str,
                     vol.Optional(CONF_PIN): str,
                     vol.Optional(CONF_SESSION_TOKEN): str,
                 }
             ),
             errors=errors,
         )
+
+    async def async_step_reauth_confirm_native(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle native/manual reauth confirmation without add-on placeholders."""
+        return await self.async_step_reauth_confirm(user_input)
 
     async def async_step_reauth_confirm_no_session(
         self, user_input: dict[str, Any] | None = None

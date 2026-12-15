@@ -2,6 +2,7 @@
   "domain": "traderepublic",
   "name": "Trade Republic",
   "after_dependencies": [
+    "frontend",
     "hassio"
   ],
   "categories": [
@@ -22,5 +23,8 @@
   "requirements": [
     "websockets>=12.0"
   ],
-  "version": "1.2.5"
+  "version": "1.2.5",
+  "dependencies": [
+    "http"
+  ]
 }

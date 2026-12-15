@@ -1,0 +1,23 @@
+{
+  "name": "ha-traderepublic-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "vite build -c vite.dashboard.config.ts && vite build -c vite.panel.config.ts",
+    "build:release": "npm run build && npm run size",
+    "size": "node scripts/check-size.mjs"
+  },
+  "dependencies": { "lit": "^3.3.0" },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "happy-dom": "^21.0.0",
+    "typescript": "^7.0.0",
+    "vite": "^8.0.0",
+    "vite-plugin-compression2": "^2.0.0",
+    "vitest": "^5.0.0"
+  }
+}
