@@ -30,3 +30,7 @@ export interface TRSnapshot {
 export interface Hass {
   callWS<T = unknown>(msg: Record<string, unknown>): Promise<T>;
 }
+
+export interface HassLike extends Hass {
+  states?: Record<string, { state?: string; attributes?: Record<string, unknown> }>;
+}

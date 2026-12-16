@@ -1,5 +1,6 @@
 import { LitElement, css, html } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { haUiTokens } from "../../shared/ha-ui/tokens.css";
 import type { Hass, TRSnapshot } from "../../shared/types";
 
 const eur = (v: number) =>
@@ -28,7 +29,7 @@ export class TradeRepublicPanel extends LitElement {
   @state() private _msg = "";
   @state() private _error = "";
 
-  static styles = css`
+  static styles = [haUiTokens, css`
     :host {
       display: block;
       min-height: 100%;
@@ -112,7 +113,7 @@ export class TradeRepublicPanel extends LitElement {
     th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--divider-color, rgba(255, 255, 255, 0.08)); }
     th { color: var(--secondary-text-color, #9ca3af); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
-  `;
+  `];
 
   public connectedCallback(): void {
     super.connectedCallback();
