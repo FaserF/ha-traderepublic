@@ -133,6 +133,9 @@
     "abort": {
       "already_configured": "This account is already configured.",
       "reauth_successful": "Reauthentication was successful"
+    },
+    "progress": {
+      "connecting": "Connecting and validating configuration..."
     }
   },
   "options": {
