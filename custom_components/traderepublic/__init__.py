@@ -118,7 +118,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     if not hass.data.get(_MARKETPLACE_CHECKED_KEY):
         hass.data[_MARKETPLACE_CHECKED_KEY] = True
-        hass.async_create_task(async_ensure_marketplace_repo(hass))
+        entry.async_create_background_task(
+            hass, async_ensure_marketplace_repo(hass), f"{DOMAIN}_marketplace_check"
+        )
     coordinator = TradeRepublicDataUpdateCoordinator(hass, entry)
 
     # Load cache (anti-ban restart resistance)
