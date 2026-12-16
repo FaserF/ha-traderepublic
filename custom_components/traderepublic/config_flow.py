@@ -24,6 +24,7 @@ from .api import (
     async_web_login_init,
     async_web_login_verify,
 )
+from .config_flow_base import BaseConfigFlow, BaseOptionsFlow
 from .const import (
     AUTH_MODE_ADDON,
     AUTH_MODE_MANUAL,
@@ -48,7 +49,7 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
+class TradeRepublicConfigFlow(BaseConfigFlow, domain=DOMAIN):  # type: ignore[call-arg]
     """Handle a config flow for Trade Republic."""
 
     VERSION = 1
@@ -109,7 +110,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
 
         await self.async_set_unique_id(phone.lower() if phone else "traderepublic")
         self._abort_if_unique_id_configured()
-        return self.async_create_entry(
+        return await self.async_finish_with_privacy(
             title=f"Trade Republic ({phone})" if phone else "Trade Republic",
             data={
                 CONF_PHONE_NUMBER: phone,
@@ -228,7 +229,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                         phone.lower() if phone else "traderepublic"
                     )
                     self._abort_if_unique_id_configured()
-                    return self.async_create_entry(
+                    return await self.async_finish_with_privacy(
                         title=f"Trade Republic ({phone})"
                         if phone
                         else "Trade Republic",
@@ -724,7 +725,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
 
                         await self.async_set_unique_id(phone.lower())
                         self._abort_if_unique_id_configured()
-                        return self.async_create_entry(
+                        return await self.async_finish_with_privacy(
                             title=f"Trade Republic ({phone})",
                             data={
                                 CONF_PHONE_NUMBER: phone,
@@ -891,7 +892,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                                     return await self._async_finish_manual_reauth(
                                         entry, clean_token
                                     )
-                                return self.async_create_entry(
+                                return await self.async_finish_with_privacy(
                                     title=self._phone_number or "Trade Republic",
                                     data={
                                         CONF_PHONE_NUMBER: self._phone_number,
@@ -925,7 +926,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                                 return await self._async_finish_manual_reauth(
                                     entry, self._client.session_token or ""
                                 )
-                            return self.async_create_entry(
+                            return await self.async_finish_with_privacy(
                                 title=self._phone_number or "Trade Republic",
                                 data={
                                     CONF_PHONE_NUMBER: self._phone_number,
@@ -1033,7 +1034,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                     }
                     if refresh_token:
                         data_out[CONF_REFRESH_TOKEN] = refresh_token
-                    return self.async_create_entry(
+                    return await self.async_finish_with_privacy(
                         title=self._phone_number or "Trade Republic",
                         data=data_out,
                     )
@@ -1065,7 +1066,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
                             )
                             await self.hass.config_entries.async_reload(entry.entry_id)
                             return self.async_abort(reason="reauth_successful")
-                    return self.async_create_entry(
+                    return await self.async_finish_with_privacy(
                         title=self._phone_number or "Trade Republic",
                         data={
                             CONF_PHONE_NUMBER: self._phone_number,
@@ -1392,7 +1393,7 @@ class TradeRepublicConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):  # type
         )
 
 
-class TradeRepublicOptionsFlow(config_entries.OptionsFlow):
+class TradeRepublicOptionsFlow(BaseOptionsFlow):
     """Handle options flow for changing settings."""
 
     def __init__(self) -> None:

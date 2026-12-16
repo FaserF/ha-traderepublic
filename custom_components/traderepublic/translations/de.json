@@ -105,6 +105,13 @@
         "data": {
           "code": "Bestätigungscode (optional — bei App-Push leer lassen)"
         }
+      },
+      "privacy": {
+        "title": "Datenverarbeitung & Datenschutz",
+        "description": "**{integration_name}** — Transparenz-Übersicht:\n\n- **Verarbeitete Daten:** {data_scope}\n- **Ziel:** {destination}\n- **Aktualisierung:** {frequency}\n- **Lokale Speicherung:** {storage}",
+        "data": {
+          "privacy_accepted": "Ich habe die Datenverarbeitung verstanden und akzeptiere sie"
+        }
       }
     },
     "error": {
@@ -120,7 +127,8 @@
       "timeout_expired": "Die Anmeldeaufforderung ist abgelaufen (2 Minuten überschritten). Klicke auf Weiter, um eine neue Anmeldeanfrage an deine Trade Republic Smartphone-App zu senden.",
       "approval_pending": "Anmeldung noch nicht bestätigt. Bitte öffne die Trade Republic Smartphone-App und bestätige die Anmeldeanfrage, dann erneut auf Weiter klicken.",
       "qr_not_confirmed": "Der QR-Code wurde in der Trade Republic Smartphone-App noch nicht bestätigt oder ist abgelaufen. Bitte scanne den Code erneut und klicke auf Absenden.",
-      "unknown": "Ein unerwarteter Fehler ist aufgetreten"
+      "unknown": "Ein unerwarteter Fehler ist aufgetreten",
+      "privacy_required": "Bitte bestätige den Datenschutzhinweis, um fortzufahren."
     },
     "abort": {
       "already_configured": "Dieses Konto ist bereits konfiguriert.",

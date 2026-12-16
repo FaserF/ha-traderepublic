@@ -105,6 +105,13 @@
         "data": {
           "code": "Verification code (optional — leave blank for App Push)"
         }
+      },
+      "privacy": {
+        "title": "Data Processing & Privacy",
+        "description": "**{integration_name}** — Transparency Summary:\n\n- **Data processed:** {data_scope}\n- **Destination:** {destination}\n- **Update frequency:** {frequency}\n- **Local storage:** {storage}",
+        "data": {
+          "privacy_accepted": "I understand and accept this data processing"
+        }
       }
     },
     "error": {
@@ -120,7 +127,8 @@
       "timeout_expired": "The login challenge timed out (2 minutes exceeded). Click Submit to send a new login request to your Trade Republic smartphone app.",
       "approval_pending": "Login not yet confirmed. Please open your Trade Republic smartphone app and approve the login prompt, then click Submit again.",
       "qr_not_confirmed": "The QR code has not yet been approved in your Trade Republic smartphone app or has expired. Please re-scan the QR code and click Submit.",
-      "unknown": "An unexpected error occurred"
+      "unknown": "An unexpected error occurred",
+      "privacy_required": "Please confirm the data processing notice to continue."
     },
     "abort": {
       "already_configured": "This account is already configured.",

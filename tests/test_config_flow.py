@@ -61,6 +61,10 @@ async def test_config_flow_addon(hass: HomeAssistant) -> None:
                 CONF_AUTH_MODE: AUTH_MODE_ADDON,
             },
         )
+        if result2.get("step_id") == "privacy":
+            result2 = await hass.config_entries.flow.async_configure(
+                result2["flow_id"], {"privacy_accepted": True}
+            )
         assert result2["type"] == "create_entry"
         assert result2["title"] == "Trade Republic (+491701234567)"
 
@@ -109,6 +113,10 @@ async def test_config_flow_discovery(hass: HomeAssistant) -> None:
             context={"source": "discovery"},
             data={"host": "127.0.0.1", "port": 8095},
         )
+        if result.get("step_id") == "privacy":
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], {"privacy_accepted": True}
+            )
         assert result["type"] == "create_entry"
         assert result["title"] == "Trade Republic (+491701234567)"
 
@@ -288,6 +296,10 @@ async def test_config_flow_addon_scan_qr_check(hass: HomeAssistant) -> None:
         res = await flow.async_step_addon_scan(
             user_input={"phone_number": "", "pin": ""}
         )
+        if res.get("step_id") == "privacy":
+            res = await hass.config_entries.flow.async_configure(
+                res["flow_id"], {"privacy_accepted": True}
+            )
         assert res["type"] == "create_entry"
         assert res["title"] == "Trade Republic (+491701112233)"
 
