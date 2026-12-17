@@ -1,23 +1,43 @@
-import { LitElement, css, html } from "lit";
+import { LitElement, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { haUiTokens } from "../../shared/ha-ui/tokens.css";
+import repoMeta from "virtual:ha-repo-meta";
+import {
+  type AboutViewState,
+  type ConfigHassApi,
+  type ConfigViewState,
+  type HaNavItem,
+  fetchOpenGitHubIssues,
+  haAboutStyles,
+  haConfigStyles,
+  haControlStyles,
+  haPanelShellStyles,
+  haUiPrimitiveStyles,
+  haUiTokens,
+  loadIntegrationOptionsFlow,
+  renderAboutView,
+  renderConfigView,
+  renderHaNav,
+  renderHaTopBar,
+  renderSegmentedControl,
+  renderSkeletonCards,
+  renderToast,
+  submitIntegrationOptionsFlow,
+} from "../../shared/ha-ui";
 import type { Hass, TRSnapshot } from "../../shared/types";
+import { renderTRPortfolio } from "./portfolio-view";
 
-const eur = (v: number) =>
-  new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(v ?? 0);
-
-const fmtTtl = (sec?: number | null) => {
-  if (sec == null) return "—";
-  if (sec <= 0) return "Expired";
-  if (sec >= 3600) return `${(sec / 3600).toFixed(1)}h`;
-  return `${Math.ceil(sec / 60)}m`;
-};
+type TabId = "portfolio" | "auth" | "system";
 
 @customElement("traderepublic-panel")
 export class TradeRepublicPanel extends LitElement {
-  @property({ attribute: false }) public hass?: Hass;
+  static styles = [haUiTokens, haPanelShellStyles, haUiPrimitiveStyles, haControlStyles, haAboutStyles, haConfigStyles];
+
+  @property({ attribute: false }) public hass?: Hass & ConfigHassApi;
+  @state() private _tab: TabId = "portfolio";
+  @state() private _authMode: "native" | "cookie" = "native";
+  @state() private _sysTab: "config" | "about" = "config";
   @state() private _snap: TRSnapshot | null = null;
-  @state() private _tab: "native" | "cookie" = "native";
+  @state() private _query = "";
   @state() private _phone = "";
   @state() private _pin = "";
   @state() private _code = "";
@@ -28,96 +48,11 @@ export class TradeRepublicPanel extends LitElement {
   @state() private _busy = false;
   @state() private _msg = "";
   @state() private _error = "";
+  @state() private _about: AboutViewState = { subTab: "overview", readmeSectionId: repoMeta.readmeSections[0]?.id ?? "overview" };
+  @state() private _cfg: ConfigViewState = { values: {} };
 
-  static styles = [haUiTokens, css`
-    :host {
-      display: block;
-      min-height: 100%;
-      box-sizing: border-box;
-      padding: 16px;
-      color: var(--primary-text-color, #e5e7eb);
-      background: var(--primary-background-color, #111318);
-      font-family: var(--paper-font-body1_-_font-family, system-ui, -apple-system, sans-serif);
-    }
-    * { box-sizing: border-box; }
-    .wrap { max-width: 1060px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
-    .hero {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      padding: 16px 18px; border-radius: 14px;
-      background: var(--ha-card-background, var(--card-background-color, #1b1f27));
-      border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1));
-    }
-    .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.01em; }
-    .pills { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .pill {
-      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600;
-      border: 1px solid transparent;
-    }
-    .pill.ok { background: rgba(16, 185, 129, 0.16); color: #34d399; border-color: rgba(16, 185, 129, 0.35); }
-    .pill.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(245, 158, 11, 0.35); }
-    .pill.err { background: rgba(239, 68, 68, 0.16); color: #f87171; border-color: rgba(239, 68, 68, 0.35); }
-    .pill.neutral { background: rgba(148, 163, 184, 0.14); color: var(--secondary-text-color, #9ca3af); border-color: rgba(148, 163, 184, 0.25); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-    .card {
-      background: var(--ha-card-background, var(--card-background-color, #1b1f27));
-      border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1));
-      border-radius: 14px; padding: 16px;
-    }
-    .k { font-size: 0.8rem; color: var(--secondary-text-color, #9ca3af); margin-bottom: 6px; font-weight: 500; }
-    .v { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; }
-    .pos { color: #34d399; }
-    .neg { color: #f87171; }
-    .sub { font-size: 0.8rem; color: var(--secondary-text-color, #9ca3af); margin-top: 4px; }
-    .bar-bg { height: 6px; border-radius: 999px; background: rgba(148, 163, 184, 0.2); overflow: hidden; margin-top: 8px; }
-    .bar-fg { height: 100%; background: var(--primary-color, #0ea5e9); border-radius: 999px; }
-    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--divider-color, rgba(255, 255, 255, 0.1)); padding-bottom: 12px; margin-bottom: 14px; flex-wrap: wrap; }
-    .tab {
-      background: transparent; color: var(--secondary-text-color, #9ca3af);
-      border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.14));
-      border-radius: 10px; padding: 8px 14px; font-weight: 600; font-size: 0.85rem; cursor: pointer;
-    }
-    .tab.active {
-      background: rgba(14, 165, 233, 0.16); color: var(--primary-color, #38bdf8);
-      border-color: var(--primary-color, #38bdf8);
-    }
-    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; align-items: end; }
-    label { display: flex; flex-direction: column; gap: 6px; font-size: 0.8rem; color: var(--secondary-text-color, #9ca3af); font-weight: 500; }
-    input {
-      width: 100%; padding: 10px 12px; border-radius: 10px; font-size: 0.92rem;
-      background: var(--secondary-background-color, rgba(255, 255, 255, 0.06));
-      color: var(--primary-text-color, #f3f4f6);
-      border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.18));
-      outline: none;
-    }
-    input:focus { border-color: var(--primary-color, #38bdf8); }
-    button.btn {
-      padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: 0.9rem;
-      border: 1px solid transparent; cursor: pointer; transition: opacity 0.15s;
-      background: var(--primary-color, #0284c7); color: #ffffff;
-    }
-    button.btn:hover:not(:disabled) { opacity: 0.9; }
-    button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.btn-sec {
-      padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 0.85rem; cursor: pointer;
-      background: var(--secondary-background-color, rgba(255, 255, 255, 0.08));
-      color: var(--primary-text-color, #e5e7eb);
-      border: 1px solid var(--divider-color, rgba(255, 255, 255, 0.16));
-    }
-    .alert { padding: 11px 14px; border-radius: 10px; font-size: 0.88rem; font-weight: 500; }
-    .alert.err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
-    .alert.ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }
-    .hint { font-size: 0.84rem; color: var(--secondary-text-color, #9ca3af); margin: 0 0 12px 0; line-height: 1.45; }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--divider-color, rgba(255, 255, 255, 0.08)); }
-    th { color: var(--secondary-text-color, #9ca3af); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
-    .num { text-align: right; font-variant-numeric: tabular-nums; }
-  `];
-
-  public connectedCallback(): void {
-    super.connectedCallback();
-    void this._load();
+  willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("hass") && this.hass && !this._snap && !this._busy) void this._load();
   }
 
   private async _load(): Promise<void> {
@@ -136,7 +71,6 @@ export class TradeRepublicPanel extends LitElement {
   private async _refreshNow(): Promise<void> {
     if (!this.hass) return;
     this._busy = true;
-    this._error = "";
     try {
       await this.hass.callWS({ type: "traderepublic/refresh" });
       await this._load();
@@ -151,8 +85,6 @@ export class TradeRepublicPanel extends LitElement {
   private async _init2FA(): Promise<void> {
     if (!this.hass || !this._phone.trim() || !this._pin.trim()) return;
     this._busy = true;
-    this._error = "";
-    this._msg = "";
     try {
       const res = await this.hass.callWS<{ process_id: string; required_action?: string }>({
         type: "traderepublic/login_init",
@@ -161,10 +93,7 @@ export class TradeRepublicPanel extends LitElement {
       });
       this._processId = res.process_id;
       this._requiredAction = res.required_action ?? "DEVICE_CONFIRMATION";
-      this._msg =
-        this._requiredAction === "AUTHENTICATOR_VERIFICATION"
-          ? "Authenticator code required. Enter the code and click Verify Code."
-          : "Push notification sent! Approve the login in your Trade Republic app, then click 'I Approved in App'.";
+      this._msg = this._requiredAction === "AUTHENTICATOR_VERIFICATION" ? "Enter authenticator code." : "Approve push in Trade Republic app.";
     } catch (err) {
       this._error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -175,18 +104,11 @@ export class TradeRepublicPanel extends LitElement {
   private async _verify2FA(): Promise<void> {
     if (!this.hass || !this._processId) return;
     this._busy = true;
-    this._error = "";
     try {
-      await this.hass.callWS({
-        type: "traderepublic/login_verify",
-        process_id: this._processId,
-        code: this._code.trim(),
-        phone_number: this._phone.trim(),
-        pin: this._pin.trim(),
-      });
+      await this.hass.callWS({ type: "traderepublic/login_verify", process_id: this._processId, code: this._code.trim(), phone_number: this._phone.trim(), pin: this._pin.trim() });
       this._processId = "";
       this._code = "";
-      this._msg = "Native session verified & saved.";
+      this._msg = "Session verified & saved.";
       await this._load();
     } catch (err) {
       this._error = err instanceof Error ? err.message : String(err);
@@ -198,16 +120,11 @@ export class TradeRepublicPanel extends LitElement {
   private async _saveCookie(): Promise<void> {
     if (!this.hass || !this._cookie.trim()) return;
     this._busy = true;
-    this._error = "";
     try {
-      await this.hass.callWS({
-        type: "traderepublic/set_cookie",
-        session_token: this._cookie.trim(),
-        ...(this._refreshCookie.trim() ? { refresh_token: this._refreshCookie.trim() } : {}),
-      });
-      this._refreshCookie = "";
+      await this.hass.callWS({ type: "traderepublic/set_cookie", session_token: this._cookie.trim(), ...(this._refreshCookie.trim() ? { refresh_token: this._refreshCookie.trim() } : {}) });
       this._cookie = "";
-      this._msg = "Session cookie saved & refreshed.";
+      this._refreshCookie = "";
+      this._msg = "Session cookie saved.";
       await this._load();
     } catch (err) {
       this._error = err instanceof Error ? err.message : String(err);
@@ -216,172 +133,110 @@ export class TradeRepublicPanel extends LitElement {
     }
   }
 
-  protected render() {
-    const s = this._snap;
-    const profitCls = (s?.total_profit ?? 0) >= 0 ? "pos" : "neg";
-    const exTotal = s?.exemption_total ?? 0;
-    const exUsed = s?.exemption_used ?? 0;
-    const exPct = exTotal > 0 ? Math.min(100, Math.round((exUsed / exTotal) * 100)) : 0;
-    const statusCls = s?.keep_alive_ok ? "ok" : s?.has_session ? "warn" : "err";
-    const statusLabel = s?.keep_alive_ok
-      ? "Keep-Alive OK"
-      : s?.has_session
-        ? "Session Loaded"
-        : "Needs Sign-In";
+  private _openSystem(sub: "config" | "about" = "config"): void {
+    this._tab = "system";
+    this._sysTab = sub;
+    if (sub === "config" && this.hass && !this._cfg.entries && !this._cfg.loading) void this._loadConfig();
+    if (sub === "about" && this._about.subTab === "issues" && !this._about.issues && !this._about.issuesLoading) void this._loadIssues();
+  }
 
+  private async _loadConfig(entryId?: string): Promise<void> {
+    if (!this.hass) return;
+    this._cfg = { ...this._cfg, loading: true, error: "", savedMsg: "" };
+    try {
+      this._cfg = { ...this._cfg, ...(await loadIntegrationOptionsFlow(this.hass, repoMeta.domain, entryId)) };
+    } catch (err) {
+      this._cfg = { ...this._cfg, loading: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async _saveConfig(): Promise<void> {
+    const flowId = this._cfg.flow?.flow_id;
+    if (!this.hass || !flowId) return;
+    this._cfg = { ...this._cfg, saving: true, error: "", savedMsg: "" };
+    try {
+      await submitIntegrationOptionsFlow(this.hass, flowId, this._cfg.values);
+      this._cfg = { ...this._cfg, saving: false, savedMsg: "Options saved." };
+    } catch (err) {
+      this._cfg = { ...this._cfg, saving: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private async _loadIssues(): Promise<void> {
+    this._about = { ...this._about, issuesLoading: true, issuesError: "" };
+    try {
+      this._about = { ...this._about, issues: await fetchOpenGitHubIssues(repoMeta.githubRepo), issuesLoading: false };
+    } catch (err) {
+      this._about = { ...this._about, issuesLoading: false, issuesError: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  private _renderAuth() {
     return html`
-      <div class="wrap">
-        <div class="hero">
-          <div class="title-row">
-            <h1>📈 Trade Republic</h1>
-            <span class="pill ${statusCls}">${s?.auth_mode ?? "native"} · ${statusLabel}</span>
-            ${s?.has_refresh
-              ? html`<span class="pill neutral">Refresh TTL: ${fmtTtl(s.refresh_ttl)}</span>`
-              : ""}
-            ${s?.has_session
-              ? html`<span class="pill neutral">Session TTL: ${fmtTtl(s.session_ttl)}</span>`
-              : ""}
+      <div class="ha-tab-enter ha-glass-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+          <div>
+            <div class="ha-hero-eyebrow">Session & 2FA</div>
+            <strong style="font-size:1.05rem">Trade Republic Authentication</strong>
           </div>
-          <div class="pills">
-            <button class="btn-sec" @click=${this._refreshNow} ?disabled=${this._busy}>
-              ${this._busy ? "Loading..." : "↻ Refresh"}
-            </button>
-          </div>
+          ${renderSegmentedControl([{ id: "native", label: "App Push / 2FA" }, { id: "cookie", label: "Cookie Import" }], this._authMode, (m) => (this._authMode = m))}
         </div>
-
-        ${this._error ? html`<div class="alert err">${this._error}</div>` : ""}
-        ${this._msg ? html`<div class="alert ok">${this._msg}</div>` : ""}
-
-        <div class="grid">
-          <div class="card">
-            <div class="k">Total Account Value</div>
-            <div class="v">${eur(s?.portfolio_value ?? 0)}</div>
-            <div class="sub">Invested: ${eur(s?.invested_capital ?? 0)}</div>
-          </div>
-          <div class="card">
-            <div class="k">Available Cash</div>
-            <div class="v">${eur(s?.available_cash ?? 0)}</div>
-            <div class="sub">Active Savings Plans: ${s?.savings_plans_count ?? 0}</div>
-          </div>
-          <div class="card">
-            <div class="k">Total Return</div>
-            <div class="v ${profitCls}">${eur(s?.total_profit ?? 0)}</div>
-            <div class="sub ${profitCls}">${(s?.total_profit_percent ?? 0).toFixed(2)}%</div>
-          </div>
-          <div class="card">
-            <div class="k">Tax Exemption (Freistellungsauftrag)</div>
-            <div class="v">${eur(exUsed)}</div>
-            <div class="sub">of ${eur(exTotal)} (${exPct}%)</div>
-            <div class="bar-bg"><div class="bar-fg" style="width:${exPct}%"></div></div>
-          </div>
-        </div>
-
-        ${s?.positions && s.positions.length > 0
-          ? html`
-              <div class="card">
-                <div class="k" style="margin-bottom:10px;">Positions (${s.positions.length})</div>
-                <table>
-                  <thead>
-                    <tr><th>Asset</th><th class="num">Qty</th><th class="num">Value</th><th class="num">Return</th></tr>
-                  </thead>
-                  <tbody>
-                    ${s.positions.map(
-                      (p) => html`
-                        <tr>
-                          <td>${p.name || p.isin || "—"}</td>
-                          <td class="num">${(p.quantity ?? 0).toFixed(2)}</td>
-                          <td class="num">${eur(p.value ?? 0)}</td>
-                          <td class="num ${(p.profit ?? 0) >= 0 ? "pos" : "neg"}">
-                            ${eur(p.profit ?? 0)} (${(p.profit_percent ?? 0).toFixed(1)}%)
-                          </td>
-                        </tr>
-                      `,
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            `
-          : ""}
-
-        <div class="card">
-          <div class="tabs">
-            <button class="tab ${this._tab === "native" ? "active" : ""}" @click=${() => (this._tab = "native")}>
-              Native Login (App Push / 2FA)
-            </button>
-            <button class="tab ${this._tab === "cookie" ? "active" : ""}" @click=${() => (this._tab = "cookie")}>
-              Manual Cookie Import
-            </button>
-          </div>
-
-          ${this._tab === "native"
-            ? !this._processId
-              ? html`
-                  <p class="hint">
-                    Sign in natively without the legacy add-on. Approving the push notification stores both
-                    <code>tr_session</code> and <code>tr_refresh</code> so Home Assistant survives restarts automatically.
-                  </p>
-                  <div class="form-grid">
-                    <label>
-                      Phone Number
-                      <input placeholder="+49170..." .value=${this._phone} @input=${(e: Event) => (this._phone = (e.target as HTMLInputElement).value)} />
-                    </label>
-                    <label>
-                      Trade Republic PIN
-                      <input type="password" placeholder="4-digit PIN" .value=${this._pin} @input=${(e: Event) => (this._pin = (e.target as HTMLInputElement).value)} />
-                    </label>
-                    <button class="btn" @click=${this._init2FA} ?disabled=${this._busy}>Sign In (App Push / 2FA)</button>
-                  </div>
-                `
-              : this._requiredAction === "AUTHENTICATOR_VERIFICATION"
-                ? html`
-                    <p class="hint">Enter the 6-digit verification code from your Authenticator app.</p>
-                    <div class="form-grid">
-                      <label>
-                        Authenticator Code
-                        <input placeholder="123456" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} />
-                      </label>
-                    </div>
-                    <div class="actions">
-                      <button class="btn" @click=${this._verify2FA} ?disabled=${this._busy}>Verify Code</button>
-                      <button class="btn-sec" @click=${() => { this._processId = ""; this._code = ""; }} ?disabled=${this._busy}>Cancel</button>
-                    </div>
-                  `
-                : html`
-                    <p class="hint">
-                      1. Open the <strong>Trade Republic app</strong> on your phone.<br />
-                      2. Tap <strong>Confirm / Approve</strong> on the login prompt.<br />
-                      3. Click <strong>I Approved in App</strong> below (no code needed).
-                    </p>
-                    <div class="form-grid">
-                      <label>
-                        Optional Code (only if app shows one)
-                        <input placeholder="Leave empty for App Push" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} />
-                      </label>
-                    </div>
-                    <div class="actions">
-                      <button class="btn" @click=${this._verify2FA} ?disabled=${this._busy}>I Approved in App</button>
-                      <button class="btn-sec" @click=${() => { this._processId = ""; this._code = ""; }} ?disabled=${this._busy}>Cancel</button>
-                    </div>
-                  `
+        ${this._authMode === "native"
+          ? !this._processId
+            ? html`
+                <div class="ha-cfg-field"><label class="ha-cfg-label">Phone Number</label><input class="ha-cfg-input" placeholder="+49170..." .value=${this._phone} @input=${(e: Event) => (this._phone = (e.target as HTMLInputElement).value)} /></div>
+                <div class="ha-cfg-field"><label class="ha-cfg-label">4-Digit PIN</label><input class="ha-cfg-input" type="password" placeholder="PIN" .value=${this._pin} @input=${(e: Event) => (this._pin = (e.target as HTMLInputElement).value)} /></div>
+                <button class="ha-ui-btn primary" ?disabled=${this._busy} @click=${this._init2FA}>Sign In (App Push / 2FA)</button>
+              `
             : html`
-                <p class="hint">
-                  Optional fallback: paste <code>tr_session</code> (and <code>tr_refresh</code> if available) from
-                  <code>app.traderepublic.com</code> browser cookies.
-                </p>
-                <div class="form-grid">
-                  <label>
-                    tr_session JWT
-                    <input type="password" placeholder="Paste tr_session JWT..." .value=${this._cookie} @input=${(e: Event) => (this._cookie = (e.target as HTMLInputElement).value)} />
-                  </label>
-                  <label>
-                    tr_refresh Cookie (optional)
-                    <input type="password" placeholder="Paste tr_refresh cookie..." .value=${this._refreshCookie} @input=${(e: Event) => (this._refreshCookie = (e.target as HTMLInputElement).value)} />
-                  </label>
-                  <button class="btn" @click=${this._saveCookie} ?disabled=${this._busy}>Save Cookie</button>
+                <p style="font-size:0.86rem;color:var(--muted)">${this._requiredAction === "AUTHENTICATOR_VERIFICATION" ? "Enter 6-digit authenticator code." : "Approve the login in your Trade Republic app, then click below."}</p>
+                <div class="ha-cfg-field"><label class="ha-cfg-label">Verification Code</label><input class="ha-cfg-input" placeholder="Optional for App Push" .value=${this._code} @input=${(e: Event) => (this._code = (e.target as HTMLInputElement).value)} /></div>
+                <div style="display:flex;gap:8px">
+                  <button class="ha-ui-btn primary" ?disabled=${this._busy} @click=${this._verify2FA}>Complete Sign-In</button>
+                  <button class="ha-ui-btn" ?disabled=${this._busy} @click=${() => (this._processId = "")}>Cancel</button>
                 </div>
-              `}
-        </div>
+              `
+          : html`
+              <div class="ha-cfg-field"><label class="ha-cfg-label">tr_session JWT</label><input class="ha-cfg-input" type="password" .value=${this._cookie} @input=${(e: Event) => (this._cookie = (e.target as HTMLInputElement).value)} /></div>
+              <div class="ha-cfg-field"><label class="ha-cfg-label">tr_refresh Cookie (optional)</label><input class="ha-cfg-input" type="password" .value=${this._refreshCookie} @input=${(e: Event) => (this._refreshCookie = (e.target as HTMLInputElement).value)} /></div>
+              <button class="ha-ui-btn primary" ?disabled=${this._busy} @click=${this._saveCookie}>Save Cookie</button>
+            `}
       </div>
+    `;
+  }
+
+  protected render() {
+    const tabs: HaNavItem<"portfolio" | "auth">[] = [
+      { id: "portfolio", label: "Portfolio", badge: this._snap?.positions?.length || undefined, icon: svg`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>` },
+      { id: "auth", label: "Auth", icon: svg`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>` },
+    ];
+    const icon = svg`<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 18.49l6-6.01 4 4L22 6.92l-1.41-1.41-7.09 7.97-4-4L2 16.99z"/></svg>`;
+    return html`
+      ${renderHaTopBar({ host: this, title: "Trade Republic", icon, showBack: this._tab !== "portfolio", onBack: () => (this._tab = "portfolio") })}
+      <div class="ha-content">
+        ${this._tab === "portfolio"
+          ? !this._snap ? renderSkeletonCards(4, 90) : renderTRPortfolio(this._snap, this._query, this._busy, (q) => (this._query = q), () => void this._refreshNow())
+          : this._tab === "auth"
+            ? this._renderAuth()
+            : html`
+                <div class="ha-subtabs">
+                  <button class="ha-subtab ${this._sysTab === "config" ? "active" : ""}" @click=${() => this._openSystem("config")}>Integration Config</button>
+                  <button class="ha-subtab ${this._sysTab === "about" ? "active" : ""}" @click=${() => this._openSystem("about")}>About & README</button>
+                </div>
+                ${this._sysTab === "config"
+                  ? renderConfigView(repoMeta.domain, this._cfg, (k, v) => (this._cfg = { ...this._cfg, values: { ...this._cfg.values, [k]: v } }), () => void this._saveConfig(), (eid) => void this._loadConfig(eid), this)
+                  : renderAboutView(repoMeta, this._about, (patch) => {
+                      this._about = { ...this._about, ...patch };
+                      if (patch.subTab === "issues" && !this._about.issues && !this._about.issuesLoading) void this._loadIssues();
+                    }, () => void this._loadIssues())}
+              `}
+      </div>
+      ${renderHaNav(tabs, this._tab === "system" ? "portfolio" : this._tab, (id) => (this._tab = id), "Trade Republic sections", {
+        active: this._tab === "system",
+        label: "Config & About",
+        onClick: () => this._openSystem(this._sysTab),
+      })}
+      ${renderToast(this._error || this._msg, this._error ? "err" : "ok", undefined, undefined, () => { this._error = ""; this._msg = ""; })}
     `;
   }
 }
